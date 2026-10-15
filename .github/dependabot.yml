@@ -1,0 +1,20 @@
+version: 2
+updates:
+  # Base images are pinned by tag and digest; Dependabot bumps both together.
+  - package-ecosystem: docker
+    directories:
+      - /docker/prometheus
+      - /docker/loki
+      - /docker/tempo
+      - /docker/grafana
+      - /docker/grafana-mcp
+    schedule:
+      interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

@@ -1,0 +1,121 @@
+# Unit tests for rules/infra.yml, run by tests/config.sh with `promtool test rules`.
+# Kept outside rules/ because that directory is copied into the image and globbed as rule files.
+rule_files:
+  - ../rules/infra.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: backend component down for 5 minutes
+    interval: 1m
+    input_series:
+      - series: 'up{job="loki", instance="loki:3100"}'
+        values: '0x10'
+      - series: 'node_load1{job="node"}'
+        values: '1x10'
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: BackendComponentDown
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: BackendComponentDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: loki, instance: "loki:3100"}
+            exp_annotations: {summary: loki is not answering Prometheus scrapes}
+      - eval_time: 6m
+        alertname: CollectorSilent
+        exp_alerts: []
+
+  - name: collector stops pushing
+    interval: 1m
+    input_series:
+      - series: 'node_load1{job="node"}'
+        values: '1x5 _x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: CollectorSilent
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: CollectorSilent
+        exp_alerts:
+          - exp_labels: {severity: critical, job: node}
+            exp_annotations: {summary: alloy-node has pushed no host metrics for 10 minutes}
+
+  - name: disk usage ignores tmpfs
+    interval: 1m
+    input_series:
+      - series: 'node_filesystem_avail_bytes{job="node", mountpoint="/", fstype="ext4"}'
+        values: '10x15'
+      - series: 'node_filesystem_size_bytes{job="node", mountpoint="/", fstype="ext4"}'
+        values: '100x15'
+      - series: 'node_filesystem_avail_bytes{job="node", mountpoint="/run", fstype="tmpfs"}'
+        values: '0x15'
+      - series: 'node_filesystem_size_bytes{job="node", mountpoint="/run", fstype="tmpfs"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HostDiskAlmostFull
+        exp_alerts:
+          - exp_labels: {severity: warning, job: node, mountpoint: /, fstype: ext4}
+            exp_annotations: {summary: / is 90% full}
+
+  - name: low memory
+    interval: 1m
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="node"}'
+        values: '5x15'
+      - series: 'node_memory_MemTotal_bytes{job="node"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 11m
+        alertname: HostMemoryLow
+        exp_alerts:
+          - exp_labels: {severity: warning, job: node}
+            exp_annotations: {summary: Only 5% of memory is available}
+
+  - name: restart loop
+    interval: 1m
+    input_series:
+      - series: 'container_start_time_seconds{job="cadvisor", name="uye-edge"}'
+        values: '100 200 300 400 400 400'
+      - series: 'container_start_time_seconds{job="cadvisor", name="stable"}'
+        values: '100x5'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ContainerRestarting
+        exp_alerts:
+          - exp_labels: {severity: warning, job: cadvisor, name: uye-edge}
+            exp_annotations: {summary: Container uye-edge restarted 3 times in 15 minutes}
+
+  - name: deployer health and other probes are separate alerts
+    interval: 1m
+    input_series:
+      - series: 'probe_success{job="blackbox", probe="infra-runner-deployer"}'
+        values: '0x10'
+      - series: 'probe_success{job="blackbox", probe="edge"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: DeployerUnhealthy
+        exp_alerts:
+          - exp_labels: {severity: critical, job: blackbox, probe: infra-runner-deployer}
+            exp_annotations: {summary: "infra-runner deployer /health is not 200 (signature, deploy or hook failure)"}
+      - eval_time: 6m
+        alertname: EndpointDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: blackbox, probe: edge}
+            exp_annotations: {summary: Probe edge is failing}
+
+  - name: collector scrape targets
+    interval: 1m
+    input_series:
+      - series: 'up{job="rabbitmq", instance="10.0.0.5:15692"}'
+        values: '0x10'
+      - series: 'up{job="tempo", instance="tempo:3200"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ScrapeTargetDown
+        exp_alerts:
+          - exp_labels: {severity: warning, job: rabbitmq, instance: "10.0.0.5:15692"}
+            exp_annotations: {summary: "rabbitmq target 10.0.0.5:15692 is down"}

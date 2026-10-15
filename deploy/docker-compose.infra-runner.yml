@@ -1,0 +1,24 @@
+# Overlay for infra-runner's deployer service.
+#
+# Mounts the infra-observability checkout and its five plugin descriptors into the deployer, so
+# run_plugins() verifies and updates each backend service and runs its wait-healthy hook.
+#
+# Activate by APPENDING to infra-runner's existing .env COMPOSE_FILE value. Preserve the overlays
+# already listed there; replacing the value unregisters their plugins.
+#
+# Prerequisites (also in infra-runner's .env):
+#   OBSERVABILITY_COMPOSE_DIR=/home/ghrunner/infra-observability
+#   OBSERVABILITY_SECRETS_GID=<numeric group that may read docker/.env>
+services:
+  deployer:
+    # The deployer drops all capabilities, including DAC_OVERRIDE. It reads the 0640 docker/.env
+    # through this group rather than through broader file permissions.
+    group_add:
+      - ${OBSERVABILITY_SECRETS_GID:?set to the numeric group ID that owns infra-observability docker/.env}
+    volumes:
+      - ${OBSERVABILITY_COMPOSE_DIR:?set to the infra-observability checkout}:/workspace-observability:ro
+      - ${OBSERVABILITY_COMPOSE_DIR}/deploy/prometheus.plugin:/plugins/20-prometheus.plugin:ro
+      - ${OBSERVABILITY_COMPOSE_DIR}/deploy/loki.plugin:/plugins/21-loki.plugin:ro
+      - ${OBSERVABILITY_COMPOSE_DIR}/deploy/tempo.plugin:/plugins/22-tempo.plugin:ro
+      - ${OBSERVABILITY_COMPOSE_DIR}/deploy/grafana.plugin:/plugins/23-grafana.plugin:ro
+      - ${OBSERVABILITY_COMPOSE_DIR}/deploy/grafana-mcp.plugin:/plugins/24-grafana-mcp.plugin:ro

@@ -1,0 +1,80 @@
+# Alerts are evaluated by Prometheus and shown in Grafana's alert list (data source-managed).
+# No Alertmanager or contact point is configured yet, so nothing leaves the server.
+#
+# Label contract with infra-telemetry (docs/telemetry-contract.md there):
+#   job="node"      host metrics from alloy-node (prometheus.exporter.unix)
+#   job="cadvisor"  container metrics from alloy-node; `name` is the container name
+#   job="blackbox"  HTTP probes from alloy-node; `probe` names the checked endpoint
+# Every rule has a promtool unit test in rules/infra.test.yml.
+groups:
+  - name: backend
+    rules:
+      - alert: BackendComponentDown
+        expr: up{job=~"loki|tempo|grafana|grafana-mcp"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering Prometheus scrapes"
+
+      - alert: CollectorSilent
+        expr: absent_over_time(node_load1{job="node"}[10m])
+        labels:
+          severity: critical
+        annotations:
+          summary: alloy-node has pushed no host metrics for 10 minutes
+
+  - name: host
+    rules:
+      - alert: HostDiskAlmostFull
+        expr: |
+          1 - node_filesystem_avail_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs"}
+            / node_filesystem_size_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs"} > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of memory is available"
+
+  - name: containers
+    rules:
+      - alert: ContainerRestarting
+        expr: changes(container_start_time_seconds{job="cadvisor", name!=""}[15m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} restarted {{ $value }} times in 15 minutes"
+
+  - name: probes
+    rules:
+      - alert: DeployerUnhealthy
+        expr: probe_success{job="blackbox", probe="infra-runner-deployer"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: infra-runner deployer /health is not 200 (signature, deploy or hook failure)
+
+      - alert: EndpointDown
+        expr: probe_success{job="blackbox", probe!="infra-runner-deployer"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Probe {{ $labels.probe }} is failing"
+
+      - alert: ScrapeTargetDown
+        expr: up{job!~"prometheus|loki|tempo|grafana|grafana-mcp"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} is down"
