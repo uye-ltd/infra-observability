@@ -20,8 +20,9 @@ The observability backend for the single UYE server: storage, queries, UI and th
 
 The interface between collector and backend is standard protocols only: Prometheus remote_write
 and OTLP, Loki push and OTLP, Tempo OTLP. Alert rules and dashboards depend on infra-telemetry's
-label contract (`job="node"`, `job="cadvisor"`, `job="blackbox"` with `probe`), documented in
-`docker/prometheus/rules/infra.yml`. Change both repos together.
+label contract (`job="node"`, `job="docker-stats"`, `job="blackbox"` with `probe`, `job="alloy"`),
+documented in `docker/prometheus/rules/infra.yml` and infra-telemetry's
+`docs/telemetry-contract.md`. Change both repos together.
 
 ## Delivery
 

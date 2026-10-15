@@ -76,16 +76,37 @@ tests:
   - name: restart loop
     interval: 1m
     input_series:
-      - series: 'container_start_time_seconds{job="cadvisor", name="uye-edge"}'
-        values: '100 200 300 400 400 400'
-      - series: 'container_start_time_seconds{job="cadvisor", name="stable"}'
-        values: '100x5'
+      - series: 'container_restarts_total{job="docker-stats", name="uye-edge"}'
+        values: '0 1 2 3 3 3'
+      - series: 'container_restarts_total{job="docker-stats", name="stable"}'
+        values: '7x5'
     alert_rule_test:
       - eval_time: 5m
         alertname: ContainerRestarting
         exp_alerts:
-          - exp_labels: {severity: warning, job: cadvisor, name: uye-edge}
+          - exp_labels: {severity: warning, job: docker-stats, name: uye-edge}
             exp_annotations: {summary: Container uye-edge restarted 3 times in 15 minutes}
+
+  - name: memory near the container limit
+    interval: 1m
+    input_series:
+      - series: 'container_memory_usage_total_bytes{job="docker-stats", name="grafana"}'
+        values: '95x15'
+      - series: 'container_memory_usage_limit_bytes{job="docker-stats", name="grafana"}'
+        values: '100x15'
+      - series: 'container_memory_usage_total_bytes{job="docker-stats", name="loki"}'
+        values: '50x15'
+      - series: 'container_memory_usage_limit_bytes{job="docker-stats", name="loki"}'
+        values: '100x15'
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: ContainerMemoryNearLimit
+        exp_alerts:
+          - exp_labels: {severity: warning, job: docker-stats, name: grafana}
+            exp_annotations: {summary: Container grafana uses 95% of its memory limit}
 
   - name: deployer health and other probes are separate alerts
     interval: 1m
