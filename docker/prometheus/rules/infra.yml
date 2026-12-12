@@ -1,0 +1,85 @@
+# Alerts are evaluated by Prometheus and shown in Grafana's alert list (data source-managed).
+# No Alertmanager or contact point is configured yet, so nothing leaves the server.
+#
+# Label contract with infra-telemetry (docs/telemetry-contract.md there):
+#   job="node"          host metrics from alloy-node (prometheus.exporter.unix)
+#   job="docker-stats"  container metrics (OpenTelemetry docker_stats); `name` = container name
+#   job="blackbox"      HTTP probes from alloy-node; `probe` names the checked endpoint
+#   job="alloy"         collector self-metrics; `instance` = alloy-node | alloy-gateway
+# Every rule has a promtool unit test in ../tests/infra.test.yml.
+groups:
+  - name: backend
+    rules:
+      - alert: BackendComponentDown
+        expr: up{job=~"loki|tempo|grafana|grafana-mcp"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} is not answering Prometheus scrapes"
+
+      - alert: CollectorSilent
+        expr: absent_over_time(node_load1{job="node"}[10m])
+        labels:
+          severity: critical
+        annotations:
+          summary: alloy-node has pushed no host metrics for 10 minutes
+
+  - name: host
+    rules:
+      - alert: HostDiskAlmostFull
+        expr: |
+          1 - node_filesystem_avail_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs"}
+            / node_filesystem_size_bytes{job="node", fstype!~"tmpfs|overlay|squashfs|ramfs"} > 0.85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+
+      - alert: HostMemoryLow
+        expr: node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Only {{ $value | humanizePercentage }} of memory is available"
+
+  - name: containers
+    rules:
+      # Docker's restart count: crash loops under a restart policy. A deploy recreates the
+      # container with a fresh count, so updates do not fire this.
+      - alert: ContainerRestarting
+        expr: increase(container_restarts_total{job="docker-stats"}[15m]) > 2
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} restarted {{ $value | humanize }} times in 15 minutes"
+
+      - alert: ContainerMemoryNearLimit
+        expr: |
+          container_memory_usage_total_bytes{job="docker-stats"}
+            / container_memory_usage_limit_bytes{job="docker-stats"} > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Container {{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit"
+
+  - name: probes
+    rules:
+      - alert: EndpointDown
+        expr: probe_success{job="blackbox"} == 0
+        for: 3m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Probe {{ $labels.probe }} is failing"
+
+      - alert: ScrapeTargetDown
+        expr: up{job!~"prometheus|loki|tempo|grafana|grafana-mcp"} == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.job }} target {{ $labels.instance }} is down"

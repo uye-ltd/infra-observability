@@ -1,0 +1,183 @@
+name: infra-observability
+
+# Deployed by the infra-ansible executor (playbooks/observability.yml), so no service may declare
+# a host bind mount: configuration is baked into signed images and state lives in named volumes.
+# Every published port is bound to 127.0.0.1; people and agents reach Grafana and MCP through
+# infra-edge (VPN-only), and only alloy-node on the host uses the Prometheus and Loki ports.
+#
+# Secrets are files inside the containers. Compose copies them from the server-only docker/.env
+# via the Docker API; they never appear in a container's environment or in `docker inspect`.
+secrets:
+  grafana_admin_password:
+    environment: GRAFANA_ADMIN_PASSWORD
+  grafana_secret_key:
+    environment: GRAFANA_SECRET_KEY
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  prometheus:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/prometheus:${PROMETHEUS_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./prometheus
+    mem_limit: 1g
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - observability
+      - ingest
+
+  loki:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/loki:${LOKI_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./loki
+    mem_limit: 768m
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3100}:3100"
+    volumes:
+      - loki-data:/loki
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - observability
+      - ingest
+
+  tempo:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/tempo:${TEMPO_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./tempo
+    mem_limit: 768m
+    # No published ports: OTLP comes from alloy-gateway on the ingest network, queries from Grafana.
+    volumes:
+      - tempo-data:/var/tempo
+    tmpfs:
+      - /tmp:size=64m
+    healthcheck:
+      test: ["CMD", "/tempo", "-health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - observability
+      - ingest
+
+  grafana:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/grafana:${GRAFANA_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./grafana
+    mem_limit: 512m
+    # Compose copies environment-sourced secrets into the container filesystem, which a read-only
+    # root filesystem rejects. The other hardening options still apply.
+    read_only: false
+    environment:
+      GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://grafana.uye.rocks/}
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
+      GF_SECURITY_SECRET_KEY__FILE: /run/secrets/grafana_secret_key
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    tmpfs:
+      - /tmp:size=64m
+    secrets:
+      - source: grafana_admin_password
+        target: grafana_admin_password
+        uid: "472"
+        gid: "0"
+        mode: 0400
+      - source: grafana_secret_key
+        target: grafana_secret_key
+        uid: "472"
+        gid: "0"
+        mode: 0400
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - observability
+
+  grafana-mcp:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/grafana-mcp:${GRAFANA_MCP_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./grafana-mcp
+    mem_limit: 128m
+    environment:
+      GRAFANA_URL: http://grafana:3000
+    # Host header allowlist (DNS-rebinding guard): the edge site name plus the local port.
+    command:
+      - --allowed-hosts
+      - ${GRAFANA_MCP_ALLOWED_HOSTS:-grafana-mcp.uye.rocks,localhost:8000,127.0.0.1:8000}
+    ports:
+      - "127.0.0.1:${GRAFANA_MCP_PORT:-8000}:8000"
+    tmpfs:
+      - /tmp:size=16m
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - observability
+
+volumes:
+  prometheus-data:
+  loki-data:
+  tempo-data:
+  grafana-data:
+
+# Subnets are explicit so they never come from the server's default address pool.
+# 172.21.0.0/16 belongs to the observability stack (infra-telemetry uses 172.21.1.0/24 and up).
+networks:
+  observability:
+    name: ${OBSERVABILITY_NET:-observability-net}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${OBSERVABILITY_SUBNET:-172.21.0.0/26}
+  # Push-only network shared with infra-telemetry's alloy-gateway: it reaches Prometheus, Loki and
+  # Tempo here, never Grafana or MCP. Internal: nothing on it needs the internet.
+  ingest:
+    name: ${OBSERVABILITY_INGEST_NET:-observability-ingest}
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${OBSERVABILITY_INGEST_SUBNET:-172.21.0.64/26}

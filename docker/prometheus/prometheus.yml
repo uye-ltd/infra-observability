@@ -1,0 +1,47 @@
+# Prometheus is the metrics store, not the collector. infra-telemetry's Alloy agents push host,
+# container and application metrics through remote_write or OTLP. The only targets scraped here
+# are the backend's own components, so backend health does not depend on the collector.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    cluster: uye-home
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# OTLP metrics arrive from alloy-gateway. Promote the resource attributes we query by; the rest
+# stay in target_info.
+otlp:
+  promote_resource_attributes:
+    - service.name
+    - service.namespace
+    - service.instance.id
+    - deployment.environment.name
+  keep_identifying_resource_attributes: true
+
+storage:
+  tsdb:
+    # Pushed samples may arrive late after a collector restart or a remote_write retry.
+    out_of_order_time_window: 30m
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [localhost:9090]
+
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]
+
+  - job_name: tempo
+    static_configs:
+      - targets: [tempo:3200]
+
+  - job_name: grafana
+    static_configs:
+      - targets: [grafana:3000]
+
+  - job_name: grafana-mcp
+    static_configs:
+      - targets: [grafana-mcp:8081]
