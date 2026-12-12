@@ -41,7 +41,7 @@
           }
         }
       ],
-      "description": "HTTP probes run by infra-telemetry alloy-node. infra-runner-deployer is 503 on signature, deploy or hook failures.",
+      "description": "HTTP probes run by infra-telemetry alloy-node.",
       "fieldConfig": {
         "defaults": {
           "mappings": [

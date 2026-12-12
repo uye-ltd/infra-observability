@@ -108,19 +108,12 @@ tests:
           - exp_labels: {severity: warning, job: docker-stats, name: grafana}
             exp_annotations: {summary: Container grafana uses 95% of its memory limit}
 
-  - name: deployer health and other probes are separate alerts
+  - name: endpoint probe failure
     interval: 1m
     input_series:
-      - series: 'probe_success{job="blackbox", probe="infra-runner-deployer"}'
-        values: '0x10'
       - series: 'probe_success{job="blackbox", probe="edge"}'
         values: '0x10'
     alert_rule_test:
-      - eval_time: 6m
-        alertname: DeployerUnhealthy
-        exp_alerts:
-          - exp_labels: {severity: critical, job: blackbox, probe: infra-runner-deployer}
-            exp_annotations: {summary: "infra-runner deployer /health is not 200 (signature, deploy or hook failure)"}
       - eval_time: 6m
         alertname: EndpointDown
         exp_alerts:
