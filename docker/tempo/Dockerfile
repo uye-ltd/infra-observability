@@ -1,6 +1,6 @@
 # Wrapper around upstream Tempo: bakes in the config (no host bind mounts) and
 # carries this repository's cosign signature. See docker/prometheus/Dockerfile.
-FROM docker.io/grafana/tempo:3.1.0@sha256:3076b8dcdfb32fd6bc5ccef85e7b7313e6199b9cb84366257fc17ecb696db5fd
+FROM docker.io/grafana/tempo:3.1.1@sha256:64e2fbd56d9c2b3412a4b430a58ea59e91a670b1e75f920a0c702213ad145044
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-tempo" \

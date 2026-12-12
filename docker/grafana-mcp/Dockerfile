@@ -1,9 +1,9 @@
 # Wrapper around grafana/mcp-grafana, the MCP endpoint for agents. It holds no Grafana credential:
 # every agent sends its own Viewer service-account token in X-Grafana-Service-Account-Token, and
 # Grafana authorizes each tool call. Revoke an agent by deleting its token in Grafana.
-FROM docker.io/library/busybox:1.37.0-musl@sha256:5cec3fc171c87218698e85a52af7087de727372aae264a787b8112901a5b0092 AS busybox
+FROM docker.io/library/busybox:1.38.0-musl@sha256:80e38f9a1b39188b8bdb28879178edb322a4402b081a9aedda1924609decd6f6 AS busybox
 
-FROM docker.io/grafana/mcp-grafana:2.0.2@sha256:78d208116ec52b09b44f0eca66892073b39aefcb64483c54d43255c8eab7e97a
+FROM docker.io/grafana/mcp-grafana:2.6.0@sha256:d7cf542e0c58f4b0a40404c7a122ae396f2ae20849158755bad3e33a7209abea
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-grafana-mcp" \
