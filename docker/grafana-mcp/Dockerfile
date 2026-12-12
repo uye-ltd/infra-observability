@@ -7,7 +7,7 @@ FROM docker.io/grafana/mcp-grafana:2.0.2@sha256:78d208116ec52b09b44f0eca66892073
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-grafana-mcp" \
-      org.opencontainers.image.description="Read-only Grafana MCP server for agents in UYE infra, deployed via infra-runner"
+      org.opencontainers.image.description="Read-only Grafana MCP server for agents in UYE infra, deployed by the infra-ansible executor"
 
 # The upstream image has no HTTP client; static busybox serves the Compose healthcheck only.
 COPY --from=busybox /bin/busybox /bin/busybox

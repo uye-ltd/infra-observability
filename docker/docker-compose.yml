@@ -1,7 +1,7 @@
 name: infra-observability
 
-# The infra-runner deployer runs Compose inside its own container, so no service may declare a
-# host bind mount: configuration is baked into signed images and state lives in named volumes.
+# Deployed by the infra-ansible executor (playbooks/observability.yml), so no service may declare
+# a host bind mount: configuration is baked into signed images and state lives in named volumes.
 # Every published port is bound to 127.0.0.1; people and agents reach Grafana and MCP through
 # infra-edge (VPN-only), and only alloy-node on the host uses the Prometheus and Loki ports.
 #
@@ -163,9 +163,8 @@ volumes:
   tempo-data:
   grafana-data:
 
-# Subnets are explicit: the server's default address pool is infra-runner's egress-restricted
-# 10.89.0.0/16, and infra-runner itself uses 172.20.0.0/16. 172.21.0.0/16 belongs to the
-# observability stack (infra-telemetry uses 172.21.1.0/24 and up).
+# Subnets are explicit so they never come from the server's default address pool.
+# 172.21.0.0/16 belongs to the observability stack (infra-telemetry uses 172.21.1.0/24 and up).
 networks:
   observability:
     name: ${OBSERVABILITY_NET:-observability-net}

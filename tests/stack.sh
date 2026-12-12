@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# End-to-end: build the five images, start them through a socket proxy the way infra-runner's
-# deployer does, push traces/metrics/logs over the ingest network and read them back through the
+# End-to-end: build the five images, start them through a socket proxy as a Compose-only
+# executor would, push traces/metrics/logs over the ingest network and read them back through the
 # Grafana API and the MCP endpoint with a per-agent Viewer token.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,14 +30,14 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# The deployer reads docker/.env from the checkout; Compose turns two keys into secret files.
+# Compose reads docker/.env from the checkout; Compose turns two keys into secret files.
 printf 'GRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\n' "$admin_password" "$secret_key" > "$root/docker/.env"
 chmod 0600 "$root/docker/.env"
 
 "${compose[@]}" build
 docker pull -q "$telemetrygen" >/dev/null
 
-# Same API surface as infra-runner's deployer-proxy (no EXEC, BUILD, AUTH).
+# Restricted Docker API surface (no EXEC, BUILD, AUTH).
 docker run -d --name "$proxy" -p 127.0.0.1:52376:2375 \
   -v /var/run/docker.sock:/var/run/docker.sock:ro \
   -e CONTAINERS=1 -e NETWORKS=1 -e IMAGES=1 -e VOLUMES=1 -e POST=1 -e DELETE=1 -e INFO=1 \
@@ -45,8 +45,17 @@ docker run -d --name "$proxy" -p 127.0.0.1:52376:2375 \
 export DOCKER_HOST=tcp://127.0.0.1:52376
 for _ in {1..30}; do docker info >/dev/null 2>&1 && break; sleep 1; done
 "${compose[@]}" up -d --no-build
+wait_healthy() {
+  local deadline=$((SECONDS + 180)) id
+  while (( SECONDS < deadline )); do
+    id="$("${compose[@]}" ps -q "$1")"
+    [ -z "$id" ] || [ "$(docker inspect "$id" --format '{{.State.Health.Status}}')" != healthy ] || return 0
+    sleep 3
+  done
+  fail "$1 did not become healthy"
+}
 for service in prometheus loki tempo grafana grafana-mcp; do
-  OBSERVABILITY_PROJECT="$project" WAIT_HEALTHY_TIMEOUT=180 "$root/scripts/wait-healthy.sh" "$service"
+  wait_healthy "$service"
 done
 
 # Secrets are files, never environment; no service has a host bind mount.

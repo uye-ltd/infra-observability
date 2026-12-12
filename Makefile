@@ -13,7 +13,7 @@ up: init
 down:
 	$(COMPOSE) down
 
-# Local development only. On the server the deployer pulls signed GHCR images; a local build
+# Local development only. On the server the infra-ansible executor deploys signed GHCR images; a local build
 # would be unsigned yet carry the same tag, defeating the signature check.
 build:
 	$(COMPOSE) build --pull

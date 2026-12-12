@@ -46,16 +46,9 @@ Revoke a token in Grafana → Administration → Service accounts → `agent-<na
 
 ## Server setup
 
-Registration is automated by infra-ansible (`playbooks/observability.yml`). By hand:
-
-```bash
-sudo -u ghrunner bash -c 'INSTALL_DIR=/home/ghrunner/infra-observability bash scripts/bootstrap.sh'
-# Append ../infra-observability/deploy/docker-compose.infra-runner.yml to infra-runner's COMPOSE_FILE,
-# set OBSERVABILITY_COMPOSE_DIR and OBSERVABILITY_SECRETS_GID there, then recreate the deployer.
-```
-
-The deployer verifies each signed image, starts the service and waits until it is healthy.
-Never build images on the server. See [AGENTS.md](AGENTS.md) for constraints and checks.
+Deployed by the infra-ansible executor (`playbooks/observability.yml`), which verifies each
+signed image, starts the service and waits until it is healthy. Never build images on the server.
+See [AGENTS.md](AGENTS.md) for constraints and checks.
 
 ## Development
 

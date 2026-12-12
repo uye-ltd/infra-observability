@@ -28,18 +28,11 @@ documented in `docker/prometheus/rules/infra.yml` and infra-telemetry's
 
 CI never deploys. On `main`, GitHub-hosted jobs build five images with docker buildx, push
 SHA tags and cosign-sign their digests. `promote` verifies all five signatures before moving any
-`latest`. infra-runner's pull-based deployer verifies the exact signing identity
-(`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and deploys one service per
-descriptor.
-
-`deploy/<service>.plugin` is mounted as `/plugins/2N-<service>.plugin`: after infra-postgres
-(00, 10) and before infra-telemetry (30+), which pushes into this backend. Every descriptor has a
-blocking `on_update` hook, `scripts/wait-healthy.sh`, which uses the deployer-provided
-`PLUGIN_NAME` as the Compose service name.
-
-The deployer updates images, not the server checkout. A fast-forward-only cron updates
-`/home/ghrunner/infra-observability`. Compose, descriptors and hooks are read from that checkout,
-so protect `main` with required CI checks.
+`latest`. The infra-ansible executor (`playbooks/observability.yml`) verifies the exact signing identity
+(`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and that each image's
+`org.opencontainers.image.revision` label equals the commit SHA, then deploys the five services.
+The executor deploys images and Compose files copied by Ansible, not a server checkout. Services
+start after infra-postgres and before infra-telemetry, which pushes into this backend.
 
 ## Secrets
 
@@ -48,8 +41,8 @@ Secrets are files inside containers, never environment variables. The server-onl
 characters each, created by `scripts/init-env.sh`). Compose's environment-sourced secrets copy
 them to `/run/secrets/*` (uid 472, mode 0400), and Grafana reads them through `GF_*__FILE`.
 `scripts/lib/secrets.sh` parses only the requested keys, never sources `.env`, and requires
-mode 0600 or 0640. On the server, Ansible sets 0640 with a group whose numeric GID the deployer
-gets through `group_add` (`OBSERVABILITY_SECRETS_GID`).
+mode 0600 or 0640. On the server, the infra-ansible executor supplies the values from root-owned files under
+`/etc/uye-deploy/secrets/`.
 
 - `GRAFANA_ADMIN_PASSWORD` seeds an empty `grafana-data` volume only. Changing `.env` later does
   not rotate the live password.
@@ -73,9 +66,8 @@ gets through `group_add` (`OBSERVABILITY_SECRETS_GID`).
 - `observability-ingest` is `internal: true` and contains only Prometheus, Loki and Tempo.
   infra-telemetry's alloy-gateway joins it as an external network. Grafana and MCP are only on
   `observability-net`.
-- Subnets are explicit in `172.21.0.0/26` and `172.21.0.64/26`. The server's default pool is
-  infra-runner's egress-restricted `10.89.0.0/16`, and infra-runner uses `172.20.0.0/16`.
-  infra-telemetry uses `172.21.1.0/24` and above.
+- Subnets are explicit in `172.21.0.0/26` and `172.21.0.64/26`. They never come from the server's
+  default address pool. infra-telemetry uses `172.21.1.0/24` and above.
 - Services have `cap_drop: ALL`, `no-new-privileges`, a memory limit, capped json-file logs and
   a healthcheck. All except Grafana run with a read-only root filesystem: Compose must write
   environment-sourced secrets into Grafana's filesystem. Loki and mcp-grafana are distroless, so
@@ -106,13 +98,13 @@ make agent-token NAME=claude
 ```
 
 - `tests/config.sh` mutates nothing. It checks Compose invariants (no bind mounts, loopback-only
-  ports, secrets as files, hardening), descriptors against Compose and the overlay, the secret
-  parser's failure paths, and dashboard data source references.
+  ports, secrets as files, hardening),
+  the secret parser's failure paths, and dashboard data source references.
 - `tests/validate-configs.sh` runs `promtool check config`, `promtool test rules` against
   `docker/prometheus/tests/infra.test.yml`, `loki -verify-config` and
   `tempo -config.verify=true`, each from the same base image the wrapper uses. Every alert rule
   has a unit test.
-- `tests/stack.sh` checks deployer-style startup, secret and bind-mount leaks, Viewer token
+- `tests/stack.sh` checks startup through a restricted socket proxy, secret and bind-mount leaks, Viewer token
   scope, OTLP round trips for all three signals, Tempo span metrics, ingest network isolation,
   and MCP with and without a token.
 - Dashboards: edit in the UI, export the JSON into `docker/grafana/dashboards/<folder>/`, keep

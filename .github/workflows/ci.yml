@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check secrets, Compose, descriptors and dashboards
+      - name: Check secrets, Compose and dashboards
         run: tests/config.sh
 
       - name: Validate Prometheus, Loki and Tempo configs; unit-test alert rules
@@ -94,10 +94,11 @@ jobs:
           push: true
           provenance: false
           sbom: false
+          labels: org.opencontainers.image.revision=${{ github.sha }}
 
       - name: Sign image
-        # Signed by digest, not tag. The deployer verifies this workflow's OIDC identity, so every
-        # descriptor's PLUGIN_CERT_IDENTITY ends in ci.yml@refs/heads/main.
+        # Signed by digest, not tag. The infra-ansible executor verifies this workflow's OIDC identity
+        # (ci.yml@refs/heads/main).
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$IMAGE@$DIGEST"

@@ -33,20 +33,12 @@ for bad in '' Agent 'a b' '-x' 'x-' "$(printf 'a%.0s' {1..41})"; do
   fi
 done
 
-# --- Compose: the deployer's constraints, checked on the fully interpolated model.
+# --- Compose: the deployment constraints, checked on the fully interpolated model.
 docker compose --env-file /dev/null -f "$root/docker/docker-compose.yml" config --format json > "$tmp/compose.json"
-# The overlay extends infra-runner's deployer service; check it against a stand-in base file.
-printf 'services:\n  deployer:\n    image: deployer\n' > "$tmp/runner.yml"
-overlay=(docker compose --env-file /dev/null --project-directory "$root" -f "$tmp/runner.yml" -f "$root/deploy/docker-compose.infra-runner.yml")
-if "${overlay[@]}" config --format json >/dev/null 2>&1; then
-  echo 'overlay must require OBSERVABILITY_* variables' >&2; exit 1
-fi
-OBSERVABILITY_SECRETS_GID=1001 OBSERVABILITY_COMPOSE_DIR=/home/ghrunner/infra-observability \
-  "${overlay[@]}" config --format json > "$tmp/overlay.json"
 
-python3 - "$root" "$tmp/compose.json" "$tmp/overlay.json" <<'PY'
+python3 - "$root" "$tmp/compose.json" <<'PY'
 import json, os, re, sys
-root, compose, overlay = sys.argv[1], json.load(open(sys.argv[2])), json.load(open(sys.argv[3]))
+root, compose = sys.argv[1], json.load(open(sys.argv[2]))
 services = compose["services"]
 expected = {"prometheus", "loki", "tempo", "grafana", "grafana-mcp"}
 assert set(services) == expected, sorted(services)
@@ -85,25 +77,6 @@ for net in compose["networks"].values():
     subnet = net["ipam"]["config"][0]["subnet"]
     assert subnet.startswith("172.21.0."), f"{subnet} leaves the observability range"
 
-# Descriptors: one image and service each, matching Compose and mounted by the overlay.
-mounts = {v["target"]: v["source"] for v in overlay["services"]["deployer"]["volumes"]}
-descriptors = sorted(f for f in os.listdir(f"{root}/deploy") if f.endswith(".plugin"))
-assert len(descriptors) == len(expected)
-for f in descriptors:
-    kv = dict(re.findall(r"^([A-Z0-9_]+)=(.*)$", open(f"{root}/deploy/{f}").read(), re.M))
-    name = kv["PLUGIN_NAME"]
-    assert f == f"{name}.plugin" and name in expected, f
-    assert kv["PLUGIN_COMPOSE_SERVICE"] == name
-    assert kv["PLUGIN_COMPOSE_PROJECT"] == "infra-observability" == compose["name"]
-    assert kv["PLUGIN_COMPOSE_DIR"] == "/workspace-observability/docker"
-    assert kv["PLUGIN_IMAGE"] == "ghcr.io/${GITHUB_ORG}/" + name + ":latest"
-    assert kv["PLUGIN_CERT_IDENTITY"].endswith("/infra-observability/.github/workflows/ci.yml@refs/heads/main")
-    hook = os.path.normpath(os.path.join(f"{root}/docker", kv["PLUGIN_POST_DEPLOY_0_SCRIPT"]))
-    assert os.access(hook, os.X_OK), hook
-    targets = [t for t, src in mounts.items() if src.endswith(f"/deploy/{f}")]
-    assert len(targets) == 1 and re.fullmatch(r"/plugins/2[0-9]-" + re.escape(name) + r"\.plugin", targets[0]), (f, targets)
-assert mounts["/workspace-observability"] == "/home/ghrunner/infra-observability"
-
 # Dashboards: valid JSON, unique UIDs, only provisioned data sources, not editable.
 uids, ds_uids = set(), {"prometheus", "loki", "tempo", None, "-- Grafana --", "grafana"}
 def datasources(node):
@@ -126,4 +99,4 @@ for dirpath, _, files in os.walk(f"{root}/docker/grafana/dashboards"):
         assert not unknown, (f, unknown)
 assert "uye-home" in uids
 PY
-echo 'secret, compose, descriptor and dashboard checks passed'
+echo 'secret, compose and dashboard checks passed'
