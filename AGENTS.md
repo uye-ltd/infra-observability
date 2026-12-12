@@ -26,7 +26,7 @@ documented in `docker/prometheus/rules/infra.yml` and infra-telemetry's
 
 ## Delivery
 
-CI never deploys. On `main`, self-hosted infra-runner jobs build five images with Buildah, push
+CI never deploys. On `main`, GitHub-hosted jobs build five images with docker buildx, push
 SHA tags and cosign-sign their digests. `promote` verifies all five signatures before moving any
 `latest`. infra-runner's pull-based deployer verifies the exact signing identity
 (`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and deploys one service per
@@ -81,7 +81,7 @@ gets through `group_add` (`OBSERVABILITY_SECRETS_GID`).
   environment-sourced secrets into Grafana's filesystem. Loki and mcp-grafana are distroless, so
   their wrappers add a digest-pinned static busybox for healthchecks only.
 - Optional variables have defaults, so `compose config` works without `.env`.
-- Base images are pinned by tag and digest; Buildah needs fully qualified `docker.io/...` names.
+- Base images are pinned by tag and digest; use fully qualified `docker.io/...` names.
 
 ## Versions and config notes
 

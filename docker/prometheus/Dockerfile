@@ -4,7 +4,7 @@
 # deployer-managed service cannot bind-mount configuration from the host. The config and rules
 # therefore travel as image layers: edit them, push to main, and the deployer rolls them out.
 #
-# The registry is spelled out because Buildah does not resolve short names outside its alias table.
+# The registry is spelled out so the base image resolves identically on every builder.
 FROM docker.io/prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
