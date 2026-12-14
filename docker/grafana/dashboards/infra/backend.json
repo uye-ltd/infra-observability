@@ -31,7 +31,7 @@
       },
       "targets": [
         {
-          "expr": "up{job=~\"prometheus|loki|tempo|grafana|grafana-mcp\"}",
+          "expr": "up{job=~\"prometheus|loki|tempo|grafana\"}",
           "range": false,
           "instant": true,
           "legendFormat": "{{job}}",
@@ -237,7 +237,7 @@
       },
       "targets": [
         {
-          "expr": "process_resident_memory_bytes{job=~\"prometheus|loki|tempo|grafana|grafana-mcp\"}",
+          "expr": "process_resident_memory_bytes{job=~\"prometheus|loki|tempo|grafana\"}",
           "range": true,
           "instant": false,
           "legendFormat": "{{job}}",

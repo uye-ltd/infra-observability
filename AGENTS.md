@@ -10,13 +10,12 @@ message. Never run `git commit`; the user commits manually.
 The observability backend for the single UYE server: storage, queries, UI and the agent API.
 
 - **This repo:** Prometheus (metrics), Loki (logs), Tempo 3 (traces), Grafana (UI, alert list,
-  HTTP API) and mcp-grafana (agent MCP endpoint). It owns retention, data sources, dashboards,
-  alert rules, Grafana authentication, and the networks `observability-net` and
-  `observability-ingest`.
+  HTTP API). It owns retention, data sources, dashboards, alert rules and Grafana authentication.
+  The local Compose stack declares `observability-net` and `observability-ingest`.
 - **infra-telemetry:** every collector. Alloy agents push into this backend; nothing here
   scrapes host or application targets. The only scrape targets in `prometheus.yml` are the
   backend's own components.
-- **infra-edge:** VPN-only sites for Grafana and MCP. **infra-ansible:** server registration.
+- **infra-edge:** Grafana ingress for LAN and WireGuard. **infra-ansible:** server deployment and networks.
 
 The interface between collector and backend is standard protocols only: Prometheus remote_write
 and OTLP, Loki push and OTLP, Tempo OTLP. Alert rules and dashboards depend on infra-telemetry's
@@ -26,52 +25,54 @@ documented in `docker/prometheus/rules/infra.yml` and infra-telemetry's
 
 ## Delivery
 
-CI never deploys. On `main`, GitHub-hosted jobs build five images with docker buildx, push
-SHA tags and cosign-sign their digests. `promote` verifies all five signatures before moving any
-`latest`. The infra-ansible executor (`playbooks/observability.yml`) verifies the exact signing identity
-(`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and that each image's
-`org.opencontainers.image.revision` label equals the commit SHA, then deploys the five services.
-The executor deploys images and Compose files copied by Ansible, not a server checkout. Services
-start after infra-postgres and before infra-telemetry, which pushes into this backend.
+On `main`, GitHub-hosted jobs build four images with docker buildx, push SHA tags and cosign-sign
+their digests. `promote` verifies all four signatures before moving any `latest`.
+
+For server deployment, `playbooks/observability.yml` in infra-ansible installs the server Compose
+manifests. The executor verifies the signing identity
+(`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and checks that each image's
+`org.opencontainers.image.revision` label equals the commit SHA before deploying the four services.
+Services start after infra-postgres and before infra-telemetry, which pushes into this backend.
+
+For local development, `make init build up` uses this checkout's `docker/docker-compose.yml` and
+`docker/.env`.
 
 ## Secrets
 
-Secrets are files inside containers, never environment variables. The server-only
-`docker/.env` holds `GRAFANA_ADMIN_PASSWORD` and `GRAFANA_SECRET_KEY` (64 lowercase hex
-characters each, created by `scripts/init-env.sh`). Compose's environment-sourced secrets copy
-them to `/run/secrets/*` (uid 472, mode 0400), and Grafana reads them through `GF_*__FILE`.
-`scripts/lib/secrets.sh` parses only the requested keys, never sources `.env`, and requires
-mode 0600 or 0640. On the server, the infra-ansible executor supplies the values from root-owned files under
-`/etc/uye-deploy/secrets/`.
+Grafana receives its admin password and secret key as files under `/run/secrets/` (UID 472,
+mode 0400) and reads them through its `GF_*__FILE` settings.
+
+- Locally, `scripts/init-env.sh` creates `docker/.env` with `GRAFANA_ADMIN_PASSWORD` and
+  `GRAFANA_SECRET_KEY` (64 lowercase hex characters each).
+- On `uye-home`, the executor reads `grafana-admin-password` and `grafana-secret-key` from
+  root-owned files under `/etc/uye-deploy/secrets/`.
+
+`scripts/lib/secrets.sh` parses the requested keys from a mode-0600 or mode-0640 file.
 
 - `GRAFANA_ADMIN_PASSWORD` seeds an empty `grafana-data` volume only. Changing `.env` later does
   not rotate the live password.
 - `GRAFANA_SECRET_KEY` encrypts Grafana's stored secrets. Never change it after the first start.
 - Agents get per-agent Viewer service-account tokens from `scripts/agent-token.sh <name>`
-  (`agent-<name>`, 90-day TTL by default). The token is printed once and never stored on the
-  server. curl receives admin credentials on stdin (`--config -`), never in argv.
-- mcp-grafana holds no Grafana credential. In streamable-http mode it forwards each request's
-  `X-Grafana-Service-Account-Token`, so Grafana authorizes every tool call. It runs with
-  `--disable-write` and a `Host` allowlist. Its startup log has a "no caller authentication"
-  security error by design: caller authentication is the Grafana token, behind VPN-only edge.
+  (`agent-<name>`, 90-day TTL by default). Agents use their token as a bearer credential
+  for the Grafana HTTP API. The script prints the token once and passes the admin credentials
+  to curl via stdin (`--config -`).
 
 ## Compose constraints
 
-- No host bind mounts. Configuration is baked into the five wrapper images. State lives in named
+- No host bind mounts. Configuration is baked into the four wrapper images. State lives in named
   volumes (`prometheus-data`, `loki-data`, `tempo-data`, `grafana-data`) with no backups, since
   telemetry is disposable. Dashboards and data sources are code; only users, service accounts
   and preferences live in `grafana-data`.
 - Every published port binds to 127.0.0.1: Prometheus `9090` and Loki `3100` for the host-network
-  alloy-node, Grafana `3000` and MCP `8000` for the edge. Tempo publishes nothing.
+  alloy-node, and Grafana `3000` for infra-edge. Tempo accepts traffic on its Docker networks.
 - `observability-ingest` is `internal: true` and contains only Prometheus, Loki and Tempo.
-  infra-telemetry's alloy-gateway joins it as an external network. Grafana and MCP are only on
-  `observability-net`.
-- Subnets are explicit in `172.21.0.0/26` and `172.21.0.64/26`. They never come from the server's
-  default address pool. infra-telemetry uses `172.21.1.0/24` and above.
+  infra-telemetry's alloy-gateway joins it as an external network. Grafana joins `observability-net`.
+- The local subnets for `observability-net` and `observability-ingest` default to `172.21.0.0/26`
+  and `172.21.0.64/26`. Ansible sets them to `172.22.0.0/26` and `172.22.0.64/26` on `uye-home`.
 - Services have `cap_drop: ALL`, `no-new-privileges`, a memory limit, capped json-file logs and
   a healthcheck. All except Grafana run with a read-only root filesystem: Compose must write
-  environment-sourced secrets into Grafana's filesystem. Loki and mcp-grafana are distroless, so
-  their wrappers add a digest-pinned static busybox for healthchecks only.
+  environment-sourced secrets into Grafana's filesystem. The Loki wrapper adds a digest-pinned
+  static BusyBox for its health check.
 - Optional variables have defaults, so `compose config` works without `.env`.
 - Base images are pinned by tag and digest; use fully qualified `docker.io/...` names.
 
@@ -84,8 +85,8 @@ mode 0600 or 0640. On the server, the infra-ansible executor supplies the values
 - **Prometheus** receives `remote_write` and OTLP (`--web.enable-remote-write-receiver`,
   `--web.enable-otlp-receiver`, out-of-order window 30m). Retention is 30 days or 20 GB.
 - **Loki** retention is 30 days via the compactor; structured metadata is enabled for OTLP.
-- Data source UIDs `prometheus`, `loki` and `tempo` are fixed: dashboards, agents and the MCP
-  tools address them by UID.
+- Dashboards and Grafana HTTP API clients reference the fixed data source UIDs `prometheus`,
+  `loki` and `tempo`.
 
 ## Checks and local commands
 
@@ -93,7 +94,7 @@ mode 0600 or 0640. On the server, the infra-ansible executor supplies the values
 make test-config     # tests/config.sh, validate-configs.sh, promote-images.sh
 make lint            # shellcheck, hadolint, actionlint, zizmor (digest-pinned images)
 make test-stack      # builds all images; full round-trip through a socket proxy (~2 min)
-make init && make build && make up   # local stack; never `make build` on the server
+make init build up  # local Compose stack
 make agent-token NAME=claude
 ```
 
@@ -105,7 +106,6 @@ make agent-token NAME=claude
   `tempo -config.verify=true`, each from the same base image the wrapper uses. Every alert rule
   has a unit test.
 - `tests/stack.sh` checks startup through a restricted socket proxy, secret and bind-mount leaks, Viewer token
-  scope, OTLP round trips for all three signals, Tempo span metrics, ingest network isolation,
-  and MCP with and without a token.
+  scope, OTLP round trips for all three signals, Tempo span metrics, and ingest network isolation.
 - Dashboards: edit in the UI, export the JSON into `docker/grafana/dashboards/<folder>/`, keep
   `"id": null` and `"editable": false`, and reference data sources by fixed UID.

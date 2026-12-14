@@ -1,5 +1,4 @@
-# Fixed UIDs: dashboards, alert links and agents (Grafana datasource proxy API, MCP tools) address
-# the data sources by these names. Changing a UID breaks those references.
+# Dashboards, alert links and Grafana HTTP API clients reference data sources by these fixed UIDs.
 apiVersion: 1
 
 prune: true

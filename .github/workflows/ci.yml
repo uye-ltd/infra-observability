@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [prometheus, loki, tempo, grafana, grafana-mcp]
+        image: [prometheus, loki, tempo, grafana]
 
     env:
       IMAGE: ghcr.io/uye-ltd/${{ matrix.image }}

@@ -11,7 +11,7 @@ groups:
   - name: backend
     rules:
       - alert: BackendComponentDown
-        expr: up{job=~"loki|tempo|grafana|grafana-mcp"} == 0
+        expr: up{job=~"loki|tempo|grafana"} == 0
         for: 5m
         labels:
           severity: critical
@@ -77,7 +77,7 @@ groups:
           summary: "Probe {{ $labels.probe }} is failing"
 
       - alert: ScrapeTargetDown
-        expr: up{job!~"prometheus|loki|tempo|grafana|grafana-mcp"} == 0
+        expr: up{job!~"prometheus|loki|tempo|grafana"} == 0
         for: 5m
         labels:
           severity: warning

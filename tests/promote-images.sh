@@ -20,7 +20,7 @@ name="${ref##*/}"
 name="${name%%:*}"
 [ ! -e "$STATE/fail_$name" ] || exit 1
 case "$name" in
-  prometheus) char=a ;; loki) char=b ;; tempo) char=c ;; grafana) char=d ;; grafana-mcp) char=e ;;
+  prometheus) char=a ;; loki) char=b ;; tempo) char=c ;; grafana) char=d ;;
   *) exit 1 ;;
 esac
 digest="sha256:$(printf '%064d' 0 | tr 0 "$char")"
@@ -52,17 +52,17 @@ count() { grep -c "^$1 " "$CALLS" || true; }
 
 reset
 run
-[ "$(count cosign)" -eq 5 ] && [ "$(count docker)" -eq 5 ]
+[ "$(count cosign)" -eq 4 ] && [ "$(count docker)" -eq 4 ]
 # Every signature is checked before the first tag moves.
-[ "$(head -n 5 "$CALLS" | grep -c '^cosign ')" -eq 5 ]
+[ "$(head -n 4 "$CALLS" | grep -c '^cosign ')" -eq 4 ]
 grep -q -- '--certificate-identity https://github.com/uye-ltd/infra-observability/.github/workflows/ci.yml@refs/heads/main' "$CALLS"
 grep -q -- '--prefer-index=false' "$CALLS"
-for name in prometheus loki tempo grafana grafana-mcp; do
+for name in prometheus loki tempo grafana; do
   grep -q -- "--tag ghcr.io/uye-ltd/$name:latest" "$CALLS"
 done
 
 reset
-touch "$STATE/fail_grafana-mcp"
+touch "$STATE/fail_grafana"
 if run; then echo 'signature failure did not stop promotion' >&2; exit 1; fi
 [ "$(count docker)" -eq 0 ]
 

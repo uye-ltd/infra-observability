@@ -6,7 +6,7 @@ set -euo pipefail
 : "${GITHUB_REPOSITORY_OWNER:?}"
 : "${GITHUB_SHA:?}"
 identity="https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/heads/main"
-names=(prometheus loki tempo grafana grafana-mcp)
+names=(prometheus loki tempo grafana)
 images=() digests=()
 for name in "${names[@]}"; do
   image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name"

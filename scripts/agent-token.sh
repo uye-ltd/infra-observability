@@ -2,9 +2,8 @@
 # Issue a read-only Grafana token for one agent and print it on stdout.
 #
 # Each agent gets its own Viewer service account `agent-<name>`, so its queries are attributable
-# in Grafana and it can be revoked alone (Administration → Service accounts). The token is used
-# both for the Grafana HTTP API and as X-Grafana-Service-Account-Token for the MCP endpoint.
-# It is printed once and never stored on the server.
+# in Grafana and it can be revoked alone (Administration → Service accounts). The script prints
+# the Grafana HTTP API bearer token once.
 #
 # Usage: scripts/agent-token.sh <name>            (TOKEN_TTL_DAYS=90 by default, 0 = no expiry)
 set -euo pipefail
