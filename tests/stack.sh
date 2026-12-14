@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end: build the five images, start them through a socket proxy as a Compose-only
+# End-to-end: build the four images, start them through a socket proxy as a Compose-only
 # executor would, push traces/metrics/logs over the ingest network and read them back through the
-# Grafana API and the MCP endpoint with a per-agent Viewer token.
+# Grafana HTTP API with a per-agent Viewer token.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 project="infra-observability-ci-${GITHUB_RUN_ID:-$$}"
@@ -10,16 +10,14 @@ telemetrygen=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen
 
 admin_password="$(printf '%064d' 1)"
 secret_key="$(printf '%064d' 2)"
-export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci GRAFANA_MCP_TAG=ci
-export PROMETHEUS_PORT=59090 LOKI_PORT=53100 GRAFANA_PORT=53000 GRAFANA_MCP_PORT=58123
-export GRAFANA_MCP_ALLOWED_HOSTS=127.0.0.1:58123
+export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci
+export PROMETHEUS_PORT=59090 LOKI_PORT=53100 GRAFANA_PORT=53000
 export OBSERVABILITY_NET="${project}-net" OBSERVABILITY_INGEST_NET="${project}-ingest"
 # Test-only subnets avoid clashing with networks a developer's Docker Desktop already assigned.
 export OBSERVABILITY_SUBNET="${TEST_SUBNET:-10.250.0.0/26}"
 export OBSERVABILITY_INGEST_SUBNET="${TEST_INGEST_SUBNET:-10.250.0.64/26}"
 compose=(docker compose -p "$project" -f "$root/docker/docker-compose.yml")
 grafana="http://127.0.0.1:$GRAFANA_PORT"
-mcp_url="http://127.0.0.1:$GRAFANA_MCP_PORT/mcp"
 
 cleanup() {
   rm -f "$root/docker/.env"
@@ -54,7 +52,7 @@ wait_healthy() {
   done
   fail "$1 did not become healthy"
 }
-for service in prometheus loki tempo grafana grafana-mcp; do
+for service in prometheus loki tempo grafana; do
   wait_healthy "$service"
 done
 
@@ -83,11 +81,11 @@ gen traces --otlp-endpoint tempo:4318 --traces 3
 gen metrics --otlp-endpoint prometheus:9090 --otlp-http-url-path /api/v1/otlp/v1/metrics --metrics 3
 gen logs --otlp-endpoint loki:3100 --otlp-http-url-path /otlp/v1/logs --logs 3 --body 'ci smoke line'
 
-# The ingest network reaches only the stores: no Grafana, no MCP, no internet.
+# The ingest network reaches only the stores and blocks access to Grafana and the internet.
 probe() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" --entrypoint /bin/busybox "ghcr.io/uye-ltd/loki:ci" \
   nc -z -w 3 "${1%:*}" "${1#*:}" >/dev/null 2>&1; }
 probe prometheus:9090 || fail 'ingest probe cannot reach Prometheus (probe itself is broken)'
-for target in grafana:3000 grafana-mcp:8000 1.1.1.1:443; do
+for target in grafana:3000 1.1.1.1:443; do
   if probe "$target"; then fail "ingest network reaches $target"; fi
 done
 
@@ -105,18 +103,4 @@ eventually 'OTLP logs did not reach Loki' has_logs
 eventually 'OTLP traces did not reach Tempo' has_traces
 eventually "Tempo's metrics-generator did not write span metrics" has_span_metrics
 
-# MCP: the agent's token is forwarded per request; without it Grafana refuses the tool call.
-mcp() {
-  curl -s -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' "$@" "$mcp_url"
-}
-call='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"query_loki_logs","arguments":{"datasourceUid":"loki","logql":"{service_name=\"ci-smoke\"}","limit":1}}}'
-mcp -H "X-Grafana-Service-Account-Token: $token" -d "$call" \
-  | jq -e '(.result.isError | not) and (.result.content[0].text | contains("ci smoke line"))' >/dev/null || fail 'MCP query with token failed'
-mcp -d "$call" | jq -e '.result.isError == true and (.result.content[0].text | contains("401"))' >/dev/null \
-  || fail 'MCP query without token was not refused by Grafana'
-mcp -H "X-Grafana-Service-Account-Token: $token" -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
-  | jq -e '[.result.tools[].name | select(test("^(create|update|delete|add|patch)_"))] | length == 0' >/dev/null \
-  || fail 'MCP exposes write tools'
-[ "$(status -H 'Host: attacker.example' "$mcp_url")" = 403 ] || fail 'MCP accepts an unknown Host header'
-
-echo 'Backend stack deploys through the socket proxy; telemetry round-trips through Grafana and MCP'
+echo 'Backend stack deploys through the socket proxy and telemetry round-trips through Grafana'

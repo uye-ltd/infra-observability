@@ -7,7 +7,6 @@ updates:
       - /docker/loki
       - /docker/tempo
       - /docker/grafana
-      - /docker/grafana-mcp
     schedule:
       interval: weekly
     groups:

@@ -3,7 +3,7 @@
 COMPOSE = docker compose -f docker/docker-compose.yml
 SERVICE ?= grafana
 
-# Server-only docker/.env with generated secrets; kept if it already exists.
+# Generate local secrets in docker/.env, keeping any existing file.
 init:
 	./scripts/init-env.sh
 
@@ -13,8 +13,7 @@ up: init
 down:
 	$(COMPOSE) down
 
-# Local development only. On the server the infra-ansible executor deploys signed GHCR images; a local build
-# would be unsigned yet carry the same tag, defeating the signature check.
+# Build images for local development. The server receives signed images through infra-ansible.
 build:
 	$(COMPOSE) build --pull
 
@@ -24,7 +23,7 @@ logs:
 status:
 	$(COMPOSE) ps
 
-# Issue a read-only Grafana token for one agent (HTTP API and MCP). Printed once, never stored.
+# Issue a read-only Grafana HTTP API token for one agent. Printed once, never stored.
 agent-token:
 	@test -n "$(NAME)" || { echo 'Usage: make agent-token NAME=<agent-name>'; exit 1; }
 	@./scripts/agent-token.sh "$(NAME)"

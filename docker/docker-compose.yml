@@ -1,12 +1,10 @@
 name: infra-observability
 
-# Deployed by the infra-ansible executor (playbooks/observability.yml), so no service may declare
-# a host bind mount: configuration is baked into signed images and state lives in named volumes.
-# Every published port is bound to 127.0.0.1; people and agents reach Grafana and MCP through
-# infra-edge (VPN-only), and only alloy-node on the host uses the Prometheus and Loki ports.
+# Local development stack. Configuration is baked into the images and state lives in named volumes.
+# Published ports bind to 127.0.0.1. On uye-home, infra-ansible installs the server Compose manifests
+# and supplies the secrets from root-owned files.
 #
-# Secrets are files inside the containers. Compose copies them from the server-only docker/.env
-# via the Docker API; they never appear in a container's environment or in `docker inspect`.
+# Local Compose reads docker/.env and passes the secret values to Grafana as files under /run/secrets.
 secrets:
   grafana_admin_password:
     environment: GRAFANA_ADMIN_PASSWORD
@@ -131,40 +129,13 @@ services:
     networks:
       - observability
 
-  grafana-mcp:
-    <<: *hardening
-    image: ghcr.io/uye-ltd/grafana-mcp:${GRAFANA_MCP_TAG:-latest}
-    pull_policy: never
-    build:
-      context: ./grafana-mcp
-    mem_limit: 128m
-    environment:
-      GRAFANA_URL: http://grafana:3000
-    # Host header allowlist (DNS-rebinding guard): the edge site name plus the local port.
-    command:
-      - --allowed-hosts
-      - ${GRAFANA_MCP_ALLOWED_HOSTS:-grafana-mcp.uye.rocks,localhost:8000,127.0.0.1:8000}
-    ports:
-      - "127.0.0.1:${GRAFANA_MCP_PORT:-8000}:8000"
-    tmpfs:
-      - /tmp:size=16m
-    healthcheck:
-      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8081/healthz"]
-      interval: 15s
-      timeout: 5s
-      retries: 5
-      start_period: 15s
-    networks:
-      - observability
-
 volumes:
   prometheus-data:
   loki-data:
   tempo-data:
   grafana-data:
 
-# Subnets are explicit so they never come from the server's default address pool.
-# 172.21.0.0/16 belongs to the observability stack (infra-telemetry uses 172.21.1.0/24 and up).
+# Local network defaults within 172.21.0.0/16. Ansible declares the server networks separately.
 networks:
   observability:
     name: ${OBSERVABILITY_NET:-observability-net}
@@ -172,8 +143,7 @@ networks:
     ipam:
       config:
         - subnet: ${OBSERVABILITY_SUBNET:-172.21.0.0/26}
-  # Push-only network shared with infra-telemetry's alloy-gateway: it reaches Prometheus, Loki and
-  # Tempo here, never Grafana or MCP. Internal: nothing on it needs the internet.
+  # Internal ingest network for Prometheus, Loki and Tempo. infra-telemetry can join it as an external network.
   ingest:
     name: ${OBSERVABILITY_INGEST_NET:-observability-ingest}
     driver: bridge

@@ -1,4 +1,4 @@
-# Server-only secrets.
+# Local environment and secrets.
 .env
 docker/.env
 docker/.env.*

@@ -40,7 +40,7 @@ python3 - "$root" "$tmp/compose.json" <<'PY'
 import json, os, re, sys
 root, compose = sys.argv[1], json.load(open(sys.argv[2]))
 services = compose["services"]
-expected = {"prometheus", "loki", "tempo", "grafana", "grafana-mcp"}
+expected = {"prometheus", "loki", "tempo", "grafana"}
 assert set(services) == expected, sorted(services)
 
 assert compose["secrets"]["grafana_admin_password"]["environment"] == "GRAFANA_ADMIN_PASSWORD"
@@ -68,7 +68,6 @@ assert {s["target"] for s in services["grafana"]["secrets"]} == {"grafana_admin_
 assert all(s.get("mode") in (0o400, "0400", 256) for s in services["grafana"]["secrets"]), services["grafana"]["secrets"]
 assert "ports" not in services["tempo"], "Tempo's OTLP ports must stay off the host"
 assert set(services["grafana"]["networks"]) == {"observability"}, "Grafana must not join the ingest network"
-assert set(services["grafana-mcp"]["networks"]) == {"observability"}
 for name in ("prometheus", "loki", "tempo"):
     assert set(services[name]["networks"]) == {"observability", "ingest"}, name
 assert compose["networks"]["ingest"]["internal"] is True
