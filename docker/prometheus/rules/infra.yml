@@ -6,6 +6,7 @@
 #   job="docker-stats"  container metrics (OpenTelemetry docker_stats); `name` = container name
 #   job="blackbox"      HTTP probes from alloy-node; `probe` names the checked endpoint
 #   job="alloy"         collector self-metrics; `instance` = alloy-node | alloy-gateway
+#   job="uye-mail"      outbound mail relay; metrics in uye-mail relay/README.md
 # Every rule has a promtool unit test in ../tests/infra.test.yml.
 groups:
   - name: backend
@@ -65,6 +66,25 @@ groups:
           severity: warning
         annotations:
           summary: "Container {{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit"
+
+  - name: mail
+    rules:
+      # The relay refuses mail at its own limit, which is below the 300 a day of Brevo's free plan.
+      - alert: MailDailyLimitNear
+        expr: uye_mail_accepted_recipients_24h{job="uye-mail"} / uye_mail_daily_limit{job="uye-mail"} > 0.8
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the daily mail limit is used"
+
+      # Login links live for 30 minutes, so mail that waits longer is lost to its reader.
+      - alert: MailQueueStuck
+        expr: uye_mail_queue_oldest_seconds{job="uye-mail"} > 900
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outgoing mail has been waiting for {{ $value | humanizeDuration }}; check the uye-mail log"
 
   - name: probes
     rules:
