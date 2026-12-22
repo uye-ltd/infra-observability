@@ -79,9 +79,9 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 # Push over the ingest network, as infra-telemetry's alloy-gateway does.
 gen() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" "$telemetrygen" "$@" --otlp-http --otlp-insecure --service ci-smoke >/dev/null 2>&1; }
-gen traces --otlp-endpoint tempo:4318 --traces 3
-gen metrics --otlp-endpoint prometheus:9090 --otlp-http-url-path /api/v1/otlp/v1/metrics --metrics 3
-gen logs --otlp-endpoint loki:3100 --otlp-http-url-path /otlp/v1/logs --logs 3 --body 'ci smoke line'
+send_traces() { gen traces --otlp-endpoint tempo:4318 --traces 3; }
+send_metrics() { gen metrics --otlp-endpoint prometheus:9090 --otlp-http-url-path /api/v1/otlp/v1/metrics --metrics 3; }
+send_logs() { gen logs --otlp-endpoint loki:3100 --otlp-http-url-path /otlp/v1/logs --logs 3 --body 'ci smoke line'; }
 
 # The ingest network reaches only the stores and blocks access to Grafana and the internet.
 probe() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" --entrypoint /bin/busybox "ghcr.io/uye-ltd/loki:ci" \
@@ -92,17 +92,22 @@ for target in grafana:3000 1.1.1.1:443; do
 done
 
 proxy_get() { curl -s "${auth[@]}" -G "$grafana/api/datasources/proxy/uid/$1" "${@:2}"; }
-eventually() {  # eventually <description> <command...>: data needs a few seconds to become queryable
-  for _ in {1..30}; do "${@:2}" && return 0; sleep 2; done
+# round_trip <description> <send> <check>: data needs a few seconds to become queryable. A healthy
+# store can still drop the first push, and telemetrygen neither retries nor fails, so send again.
+round_trip() {
+  for _ in {1..3}; do
+    "$2" || true
+    for _ in {1..10}; do "$3" && return 0; sleep 2; done
+  done
   fail "$1"
 }
 has_metric() { proxy_get prometheus/api/v1/query --data-urlencode 'query=count({service_name="ci-smoke"})' | jq -e '.data.result | length > 0' >/dev/null; }
 has_logs() { proxy_get loki/loki/api/v1/query_range --data-urlencode 'query={service_name="ci-smoke"} |= "ci smoke line"' | jq -e '.data.result | length > 0' >/dev/null; }
 has_traces() { proxy_get tempo/api/search --data-urlencode 'q={resource.service.name="ci-smoke"}' | jq -e '.traces | length > 0' >/dev/null; }
 has_span_metrics() { proxy_get prometheus/api/v1/query --data-urlencode 'query=count(traces_spanmetrics_calls_total{service="ci-smoke"})' | jq -e '.data.result | length > 0' >/dev/null; }
-eventually 'OTLP metrics did not reach Prometheus' has_metric
-eventually 'OTLP logs did not reach Loki' has_logs
-eventually 'OTLP traces did not reach Tempo' has_traces
-eventually "Tempo's metrics-generator did not write span metrics" has_span_metrics
+round_trip 'OTLP metrics did not reach Prometheus' send_metrics has_metric
+round_trip 'OTLP logs did not reach Loki' send_logs has_logs
+round_trip 'OTLP traces did not reach Tempo' send_traces has_traces
+round_trip "Tempo's metrics-generator did not write span metrics" send_traces has_span_metrics
 
 echo 'Backend stack deploys through the socket proxy and telemetry round-trips through Grafana'
