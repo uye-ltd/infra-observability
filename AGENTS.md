@@ -39,13 +39,13 @@ For local development, `make init build up` uses this checkout's `docker/docker-
 
 ## Secrets
 
-Grafana receives its admin password and secret key as files under `/run/secrets/` (UID 472,
+Grafana receives its admin password, secret key and OAuth client secret as files under `/run/secrets/` (UID 472,
 mode 0400) and reads them through its `GF_*__FILE` settings.
 
-- Locally, `scripts/init-env.sh` creates `docker/.env` with `GRAFANA_ADMIN_PASSWORD` and
-  `GRAFANA_SECRET_KEY` (64 lowercase hex characters each).
-- On `uye-home`, the executor reads `grafana-admin-password` and `grafana-secret-key` from
-  root-owned files under `/etc/uye-deploy/secrets/`.
+- Locally, `scripts/init-env.sh` creates `docker/.env` with `GRAFANA_ADMIN_PASSWORD`,
+  `GRAFANA_SECRET_KEY` and `GRAFANA_OAUTH_CLIENT_SECRET` (64 lowercase hex characters each).
+- On `uye-home`, the executor reads `grafana-admin-password`, `grafana-secret-key` and
+  `grafana-oauth-client-secret` from root-owned files under `/etc/uye-deploy/secrets/`.
 
 `scripts/lib/secrets.sh` parses the requested keys from a mode-0600 or mode-0640 file.
 
@@ -57,6 +57,23 @@ mode 0400) and reads them through its `GF_*__FILE` settings.
   for the Grafana HTTP API. The script prints the token once and passes the admin credentials
   to curl via stdin (`--config -`).
 
+## Login
+
+People log in through Keycloak (realm `uye-internal`, contract in the infra-keycloak README,
+"Grafana"). `[auth.generic_oauth]` in `grafana.ini` holds everything except the client secret.
+
+- The browser uses `https://auth.uye.rocks`; Grafana calls `http://keycloak:8080` over `auth-net`.
+- The claim `roles` (`admin`, `editor`, `viewer`) sets the organization role at every login. Keep
+  `role_attribute_strict = true`: it refuses a user without a role.
+- Keep the login form and the local `admin`. They are the only way in while Keycloak is down.
+- Keep `oauth_allow_insecure_email_lookup = false`. Accounts are linked by Keycloak user ID. A
+  Keycloak user whose username or email belongs to an existing Grafana user is refused; do not solve
+  that with the email lookup, rename or delete the old Grafana user instead.
+- Tokens live 5 minutes and are refreshed. Disabling a user or ending their session in Keycloak ends
+  the Grafana session within about 5 minutes. A removed role takes effect at the next login, so end
+  the Keycloak session as well. If a refresh fails because Keycloak is down, the user is logged out.
+- Agent tokens and the local admin do not depend on Keycloak.
+
 ## Compose constraints
 
 - No host bind mounts. Configuration is baked into the four wrapper images. State lives in named
@@ -66,7 +83,8 @@ mode 0400) and reads them through its `GF_*__FILE` settings.
 - Every published port binds to 127.0.0.1: Prometheus `9090` and Loki `3100` for the host-network
   alloy-node, and Grafana `3000` for infra-edge. Tempo accepts traffic on its Docker networks.
 - `observability-ingest` is `internal: true` and contains only Prometheus, Loki and Tempo.
-  infra-telemetry's alloy-gateway joins it as an external network. Grafana joins `observability-net`.
+  infra-telemetry's alloy-gateway joins it as an external network. Grafana joins `observability-net`
+  and, on the server, `auth-net`. The local stack has no Keycloak, so it turns the OAuth login off.
 - The local subnets for `observability-net` and `observability-ingest` default to `172.21.0.0/26`
   and `172.21.0.64/26`. Ansible sets them to `172.22.0.0/26` and `172.22.0.64/26` on `uye-home`.
 - Services have `cap_drop: ALL`, `no-new-privileges`, a memory limit, capped json-file logs and
@@ -94,6 +112,7 @@ mode 0400) and reads them through its `GF_*__FILE` settings.
 make test-config     # tests/config.sh, validate-configs.sh, promote-images.sh
 make lint            # shellcheck, hadolint, actionlint, zizmor (digest-pinned images)
 make test-stack      # builds all images; full round-trip through a socket proxy (~2 min)
+make test-login      # logs in to Grafana through the published Keycloak images (~3 min)
 make init build up  # local Compose stack
 make agent-token NAME=claude
 ```
@@ -107,5 +126,9 @@ make agent-token NAME=claude
   has a unit test.
 - `tests/stack.sh` checks startup through a restricted socket proxy, secret and bind-mount leaks, Viewer token
   scope, OTLP round trips for all three signals, Tempo span metrics, and ingest network isolation.
+- `tests/login.sh` starts Keycloak from pinned digests with infra-keycloak's Compose file and test
+  browser at a pinned commit. It covers role mapping, refusals, account linking, logout, refresh and
+  the local admin with Keycloak stopped. Run it after changing `grafana.ini` or the Grafana version;
+  update the pins when the realm changes.
 - Dashboards: edit in the UI, export the JSON into `docker/grafana/dashboards/<folder>/`, keep
   `"id": null` and `"editable": false`, and reference data sources by fixed UID.

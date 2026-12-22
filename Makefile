@@ -1,4 +1,4 @@
-.PHONY: init up down build logs status agent-token test test-config test-stack lint
+.PHONY: init up down build logs status agent-token test test-config test-stack test-login lint
 
 COMPOSE = docker compose -f docker/docker-compose.yml
 SERVICE ?= grafana
@@ -28,7 +28,7 @@ agent-token:
 	@test -n "$(NAME)" || { echo 'Usage: make agent-token NAME=<agent-name>'; exit 1; }
 	@./scripts/agent-token.sh "$(NAME)"
 
-test: test-config lint test-stack
+test: test-config lint test-stack test-login
 
 # No running stack needed: invariants, config validators, alert rule tests, promotion gate.
 test-config:
@@ -42,3 +42,7 @@ lint:
 # Builds every image and runs the whole stack through a socket proxy (about two minutes).
 test-stack:
 	tests/stack.sh
+
+# Real Grafana logins through the published Keycloak images (about three minutes).
+test-login:
+	tests/login.sh

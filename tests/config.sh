@@ -45,6 +45,7 @@ assert set(services) == expected, sorted(services)
 
 assert compose["secrets"]["grafana_admin_password"]["environment"] == "GRAFANA_ADMIN_PASSWORD"
 assert compose["secrets"]["grafana_secret_key"]["environment"] == "GRAFANA_SECRET_KEY"
+assert compose["secrets"]["grafana_oauth_client_secret"]["environment"] == "GRAFANA_OAUTH_CLIENT_SECRET"
 
 for name, s in services.items():
     assert s["image"] == f"ghcr.io/uye-ltd/{name}:latest", (name, s["image"])
@@ -64,7 +65,8 @@ for name, s in services.items():
     if name != "grafana":
         assert s.get("read_only") is True, f"{name} must keep a read-only root filesystem"
 
-assert {s["target"] for s in services["grafana"]["secrets"]} == {"grafana_admin_password", "grafana_secret_key"}
+assert {s["target"] for s in services["grafana"]["secrets"]} == {
+    "grafana_admin_password", "grafana_secret_key", "grafana_oauth_client_secret"}
 assert all(s.get("mode") in (0o400, "0400", 256) for s in services["grafana"]["secrets"]), services["grafana"]["secrets"]
 assert "ports" not in services["tempo"], "Tempo's OTLP ports must stay off the host"
 assert set(services["grafana"]["networks"]) == {"observability"}, "Grafana must not join the ingest network"

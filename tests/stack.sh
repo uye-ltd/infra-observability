@@ -10,6 +10,7 @@ telemetrygen=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen
 
 admin_password="$(printf '%064d' 1)"
 secret_key="$(printf '%064d' 2)"
+oauth_secret="$(printf '%064d' 3)"
 export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci
 export PROMETHEUS_PORT=59090 LOKI_PORT=53100 GRAFANA_PORT=53000
 export OBSERVABILITY_NET="${project}-net" OBSERVABILITY_INGEST_NET="${project}-ingest"
@@ -28,8 +29,9 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Compose reads docker/.env from the checkout; Compose turns two keys into secret files.
-printf 'GRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\n' "$admin_password" "$secret_key" > "$root/docker/.env"
+# Compose reads docker/.env from the checkout; Compose turns three keys into secret files.
+printf 'GRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\nGRAFANA_OAUTH_CLIENT_SECRET=%s\n' \
+  "$admin_password" "$secret_key" "$oauth_secret" > "$root/docker/.env"
 chmod 0600 "$root/docker/.env"
 
 "${compose[@]}" build
@@ -59,7 +61,7 @@ done
 # Secrets are files, never environment; no service has a host bind mount.
 for id in $("${compose[@]}" ps -q); do
   env="$(docker inspect "$id" --format '{{json .Config.Env}}')"
-  [[ "$env" != *"$admin_password"* && "$env" != *"$secret_key"* ]] || fail "secret in environment of $id"
+  [[ "$env" != *"$admin_password"* && "$env" != *"$secret_key"* && "$env" != *"$oauth_secret"* ]] || fail "secret in environment of $id"
   [[ "$(docker inspect "$id" --format '{{json .Mounts}}')" != *'"Type":"bind"'* ]] || fail "bind mount in $id"
 done
 
