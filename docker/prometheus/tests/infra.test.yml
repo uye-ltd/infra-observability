@@ -133,3 +133,35 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: rabbitmq, instance: "10.0.0.5:15692"}
             exp_annotations: {summary: "rabbitmq target 10.0.0.5:15692 is down"}
+
+  - name: daily mail limit
+    interval: 1m
+    input_series:
+      - series: 'uye_mail_accepted_recipients_24h{job="uye-mail", instance="uye-mail-uye-mail-1"}'
+        values: '224 238'
+      - series: 'uye_mail_daily_limit{job="uye-mail", instance="uye-mail-uye-mail-1"}'
+        values: '280 280'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MailDailyLimitNear
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: MailDailyLimitNear
+        exp_alerts:
+          - exp_labels: {severity: warning, job: uye-mail, instance: uye-mail-uye-mail-1}
+            exp_annotations: {summary: 85% of the daily mail limit is used}
+
+  - name: mail stuck in the queue
+    interval: 1m
+    input_series:
+      - series: 'uye_mail_queue_oldest_seconds{job="uye-mail", instance="uye-mail-uye-mail-1"}'
+        values: '0+60x20'
+    alert_rule_test:
+      - eval_time: 17m
+        alertname: MailQueueStuck
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: MailQueueStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, job: uye-mail, instance: uye-mail-uye-mail-1}
+            exp_annotations: {summary: Outgoing mail has been waiting for 18m 0s; check the uye-mail log}
