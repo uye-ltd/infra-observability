@@ -39,13 +39,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6]
+        n: [1, 2, 3]
+        update: ['true', 'false']
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2
         with:
           persist-credentials: false
+      - run: printf '\n[plugins]\npreinstall_auto_update = %s\n' '${{ matrix.update }}' >> docker/grafana/grafana.ini
       - name: Deploy through a socket proxy and round-trip telemetry
         run: tests/stack.sh
 

@@ -111,6 +111,8 @@ has_metric() { proxy_get prometheus/api/v1/query --data-urlencode 'query=count({
 has_logs() { proxy_get loki/loki/api/v1/query_range --data-urlencode 'query={service_name="ci-smoke"} |= "ci smoke line"' | jq -e '.data.result | length > 0' >/dev/null; }
 has_traces() { proxy_get tempo/api/search --data-urlencode 'q={resource.service.name="ci-smoke"}' | jq -e '.traces | length > 0' >/dev/null; }
 has_span_metrics() { proxy_get prometheus/api/v1/query --data-urlencode 'query=count(traces_spanmetrics_calls_total{service="ci-smoke"})' | jq -e '.data.result | length > 0' >/dev/null; }
+plugin_report() { echo '--- plugin log'; "${compose[@]}" logs --no-color grafana | grep -E 'plugin\.(backgroundinstaller|installer|store)|plugins\.(registration|dedupe|update)|"logger":"(installer|installer\.fs|local\.finder)' | cut -c1-300 || true; }
+trap 'plugin_report; cleanup' EXIT
 round_trip 'OTLP metrics did not reach Prometheus' send_metrics has_metric
 round_trip 'OTLP logs did not reach Loki' send_logs has_logs
 round_trip 'OTLP traces did not reach Tempo' send_traces has_traces
