@@ -77,6 +77,10 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 [ "$(curl -s "${auth[@]}" "$grafana/api/search?type=dash-db" | jq '[.[].uid] | index("uye-home") != null')" = true ] \
   || fail 'home dashboard is not provisioned'
 
+# An update at start can lose a data source plugin (see [plugins] in grafana.ini).
+grafana_log="$("${compose[@]}" logs --no-color grafana)"
+[[ "$grafana_log" != *'"Updating plugin"'* ]] || fail 'Grafana updates its bundled plugins at start'
+
 # Push over the ingest network, as infra-telemetry's alloy-gateway does.
 gen() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" "$telemetrygen" "$@" --otlp-http --otlp-insecure --service ci-smoke >/dev/null 2>&1; }
 gen traces --otlp-endpoint tempo:4318 --traces 3
