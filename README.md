@@ -16,6 +16,10 @@ People and agents ── LAN or WireGuard ─▶ infra-edge ─▶ 127.0.0.1:300
 Retention is 30 days for metrics and logs, and 7 days for traces. Grafana displays alerts evaluated
 by Prometheus. Alert notifications are currently disabled.
 
+People log in with **Sign in with Keycloak**; the Keycloak role `admin`, `editor` or `viewer` of the
+client `grafana` decides the Grafana role, and nobody gets in without one. The local `admin` account
+and its login form are for emergencies, when Keycloak is down.
+
 ## Local development
 
 ```bash
@@ -33,7 +37,8 @@ Run [`playbooks/observability.yml`](https://github.com/uye-ltd/infra-ansible/blo
 from `infra-ansible`. Ansible installs the server Compose manifests and provisions the networks.
 The executor verifies the four signed GHCR images and waits for each service to become healthy.
 Its Grafana inputs are root-owned files in `/etc/uye-deploy/secrets/` named
-`grafana-admin-password` and `grafana-secret-key`. The production `observability-net` and
+`grafana-admin-password`, `grafana-secret-key` and `grafana-oauth-client-secret`. Keycloak must be
+installed first (`playbooks/keycloak.yml`). The production `observability-net` and
 `observability-ingest` subnets are `172.22.0.0/26` and `172.22.0.64/26`, respectively.
 
 ## Querying as an agent

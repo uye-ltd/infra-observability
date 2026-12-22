@@ -1,0 +1,8 @@
+# tests/login.sh: Grafana on an extra internal network with a real Keycloak, as on the server.
+services:
+  grafana:
+    networks: [observability, auth]
+networks:
+  auth:
+    external: true
+    name: ${AUTH_NET:?set by tests/login.sh}

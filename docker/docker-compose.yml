@@ -10,6 +10,8 @@ secrets:
     environment: GRAFANA_ADMIN_PASSWORD
   grafana_secret_key:
     environment: GRAFANA_SECRET_KEY
+  grafana_oauth_client_secret:
+    environment: GRAFANA_OAUTH_CLIENT_SECRET
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -103,6 +105,9 @@ services:
       GF_SERVER_ROOT_URL: ${GRAFANA_ROOT_URL:-https://grafana.uye.rocks/}
       GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_admin_password
       GF_SECURITY_SECRET_KEY__FILE: /run/secrets/grafana_secret_key
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET__FILE: /run/secrets/grafana_oauth_client_secret
+      # There is no Keycloak in this stack; tests/login.sh adds one and turns this on.
+      GF_AUTH_GENERIC_OAUTH_ENABLED: ${GRAFANA_OAUTH_ENABLED:-false}
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
     volumes:
@@ -117,6 +122,11 @@ services:
         mode: 0400
       - source: grafana_secret_key
         target: grafana_secret_key
+        uid: "472"
+        gid: "0"
+        mode: 0400
+      - source: grafana_oauth_client_secret
+        target: grafana_oauth_client_secret
         uid: "472"
         gid: "0"
         mode: 0400
