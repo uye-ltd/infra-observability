@@ -27,6 +27,7 @@ cleanup() {
 }
 [ ! -e "$root/docker/.env" ] || { echo 'integration test refuses to overwrite docker/.env' >&2; exit 1; }
 trap cleanup EXIT
+genlog="$(mktemp)"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # Compose reads docker/.env from the checkout; Compose turns three keys into secret files.
@@ -78,7 +79,7 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
   || fail 'home dashboard is not provisioned'
 
 # Push over the ingest network, as infra-telemetry's alloy-gateway does.
-gen() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" "$telemetrygen" "$@" --otlp-http --otlp-insecure --service ci-smoke >/dev/null 2>&1; }
+gen() { docker run --rm --network "$OBSERVABILITY_INGEST_NET" "$telemetrygen" "$@" --otlp-http --otlp-insecure --service ci-smoke >>"$genlog" 2>&1; }
 send_traces() { gen traces --otlp-endpoint tempo:4318 --traces 3; }
 send_metrics() { gen metrics --otlp-endpoint prometheus:9090 --otlp-http-url-path /api/v1/otlp/v1/metrics --metrics 3; }
 send_logs() { gen logs --otlp-endpoint loki:3100 --otlp-http-url-path /otlp/v1/logs --logs 3 --body 'ci smoke line'; }
@@ -99,6 +100,11 @@ round_trip() {
     "$2" || true
     for _ in {1..10}; do "$3" && return 0; sleep 2; done
   done
+  echo "--- telemetrygen"; tail -40 "$genlog"
+  for q in 'prometheus/api/v1/query?query=count({service_name="ci-smoke"})' 'prometheus/api/v1/query?query=up'; do echo "--- $q"; proxy_get "${q%%\?*}" --data-urlencode "${q#*\?}" -w ' %{http_code}\n'; done
+  echo '--- tempo search'; proxy_get tempo/api/search --data-urlencode 'q={resource.service.name="ci-smoke"}' -w ' %{http_code}\n'
+  echo '--- networks'; docker network inspect "$OBSERVABILITY_INGEST_NET" --format '{{json .Containers}}'
+  for c in prometheus tempo grafana; do echo "--- $c"; "${compose[@]}" logs --no-color --tail 40 "$c"; done
   fail "$1"
 }
 has_metric() { proxy_get prometheus/api/v1/query --data-urlencode 'query=count({service_name="ci-smoke"})' | jq -e '.data.result | length > 0' >/dev/null; }
