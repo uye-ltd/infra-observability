@@ -264,3 +264,33 @@ tests:
       - eval_time: 48h
         alertname: PostgresOffsiteBackupOld
         exp_alerts: []
+
+  - name: TRAWL has too few browsers
+    interval: 1m
+    input_series:
+      - series: 'trawl_pool_exhausted_total{job="trawl", instance="infra-trawl-trawl-1"}'
+        values: '0x30 0+1x30'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: TrawlBrowsersExhausted
+        exp_alerts: []
+      - eval_time: 61m
+        alertname: TrawlBrowsersExhausted
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trawl, instance: infra-trawl-trawl-1}
+            exp_annotations: {summary: TRAWL had no free browser for 30 requests within 30 minutes}
+
+  - name: TRAWL browser stuck
+    interval: 1m
+    input_series:
+      - series: 'trawl_pool_stalled{job="trawl", instance="infra-trawl-trawl-1"}'
+        values: '0x5 1x30'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: TrawlBrowserStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: TrawlBrowserStalled
+        exp_alerts:
+          - exp_labels: {severity: warning, job: trawl, instance: infra-trawl-trawl-1}
+            exp_annotations: {summary: 1 TRAWL browsers have been stuck for 15 minutes; check the trawl log}
