@@ -5,9 +5,9 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 
-keycloak_commit=2d8fef83078a6fa5b209bba4c4c30a44b8e419ff
-keycloak_image=ghcr.io/uye-ltd/keycloak@sha256:a5e0481a83aeaedc029e7ae44ccb3a7b2bd685bf3b5bbb2ba2db42bd252b3331
-config_image=ghcr.io/uye-ltd/keycloak-config@sha256:29133b45e5e731e876f4ec813de562bb2acac816d896a5dcfd0e8284a70ce4ad
+keycloak_commit=4cd53efb218602f31fba1e879cbe7ca09bd496a4
+keycloak_image=ghcr.io/uye-ltd/keycloak@sha256:e82841d0b1be1f75be1f1aaca62015785a3cef378f33b401526e691b3f77a2da
+config_image=ghcr.io/uye-ltd/keycloak-config@sha256:1d6ef5f5478149bb0ba251ddef19e222dcfd1b35ffeccc661fc36ea431d2e688
 
 run_id="${GITHUB_RUN_ID:-$$}"
 project="infra-observability-login-$run_id" sso_project="keycloak-login-$run_id"
@@ -19,8 +19,9 @@ export AUTH_NET="$project-auth"
 export KEYCLOAK_IMAGE="${TEST_KEYCLOAK_IMAGE:-$keycloak_image}" KEYCLOAK_CONFIG_IMAGE="${TEST_KEYCLOAK_CONFIG_IMAGE:-$config_image}"
 export KEYCLOAK_PORT="${TEST_KEYCLOAK_PORT:-18116}" MAILPIT_PORT="${TEST_MAILPIT_PORT:-18125}"
 export KC_HOSTNAME=https://auth.uye.rocks WEBAUTHN_RP_ID=uye.rocks KC_BOOTSTRAP_ADMIN_CLIENT_ID=uye-bootstrap
+export LOGIN_THEME=keycloak.v2  # the test browser reads plain HTML forms, our themes need JavaScript
 for name in KC_DB_PASSWORD KC_BOOTSTRAP_ADMIN_CLIENT_SECRET UYE_CONFIG_CLIENT_SECRET GRAFANA_CLIENT_SECRET \
-  GRAFANA_ADMIN_PASSWORD GRAFANA_SECRET_KEY; do
+  LEXIKON_CLIENT_SECRET GRAFANA_ADMIN_PASSWORD GRAFANA_SECRET_KEY; do
   export "$name=$(openssl rand -hex 32)"
 done
 export GRAFANA_OAUTH_CLIENT_SECRET="$GRAFANA_CLIENT_SECRET" GRAFANA_OAUTH_ENABLED=true GRAFANA_TAG="login-$run_id"
