@@ -7,6 +7,8 @@
 #   job="blackbox"      HTTP probes from alloy-node; `probe` names the checked endpoint
 #   job="alloy"         collector self-metrics; `instance` = alloy-node | alloy-gateway
 #   job="uye-mail"      outbound mail relay; metrics in uye-mail relay/README.md
+#   job="keycloak"      logins; counters of user events with `event`, `error` and `realm`
+#   job="postgres-backup" offsite copies; metric in infra-postgres docs/offsite-backup.md
 # Every rule has a promtool unit test in ../tests/infra.test.yml.
 groups:
   - name: backend
@@ -77,6 +79,15 @@ groups:
         annotations:
           summary: "{{ $value | humanizePercentage }} of the daily mail limit is used"
 
+      # Normal is a few mails a day. At the limit nobody can register or reset a password, so many
+      # mails within an hour are an attack or a loop.
+      - alert: MailHourlyLimitNear
+        expr: uye_mail_accepted_recipients_1h{job="uye-mail"} / uye_mail_hourly_limit{job="uye-mail"} > 0.5
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the hourly mail limit is used"
+
       # Login links live for 30 minutes, so mail that waits longer is lost to its reader.
       - alert: MailQueueStuck
         expr: uye_mail_queue_oldest_seconds{job="uye-mail"} > 900
@@ -85,6 +96,43 @@ groups:
           severity: warning
         annotations:
           summary: "Outgoing mail has been waiting for {{ $value | humanizeDuration }}; check the uye-mail log"
+
+  # Keycloak pauses an account after 10 wrong passwords, and infra-edge limits each address. These
+  # rules see what neither does: many accounts tried from many addresses.
+  - name: logins
+    rules:
+      - alert: LoginFailuresHigh
+        expr: |
+          sum by (realm) (increase(keycloak_user_events_total{job="keycloak", event="login",
+            error=~"invalid_user_credentials|user_not_found|user_temporarily_disabled"}[1h])) > 50
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $value | humanize }} failed logins in realm {{ $labels.realm }} within an hour"
+
+      # Registration and password reset. Also fires when Turnstile refuses everybody, for example
+      # after a wrong key.
+      - alert: TurnstileRefusalsHigh
+        expr: |
+          sum by (realm) (increase(keycloak_user_events_total{job="keycloak", error="turnstile_failed"}[1h])) > 20
+        labels:
+          severity: warning
+        annotations:
+          summary: "Turnstile refused {{ $value | humanize }} registrations or resets in realm {{ $labels.realm }} within an hour"
+
+  - name: backups
+    rules:
+      # Runs start daily at 03:00 UTC and are copied within the hour. An old copy also means that the
+      # local backup fails, because then there is nothing new to copy; 0 means that nothing was copied
+      # yet. last_over_time keeps the alert when the container is gone. Without offsite settings the
+      # metric does not exist and the rule is silent.
+      - alert: PostgresOffsiteBackupOld
+        expr: time() - last_over_time(uye_pg_backup_offsite_newest_timestamp_seconds{job="postgres-backup"}[3d]) > 30 * 3600
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The newest offsite Postgres backup is {{ $value | humanizeDuration }} old; check the postgres-backup log"
 
   - name: probes
     rules:

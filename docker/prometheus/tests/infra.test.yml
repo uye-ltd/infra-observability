@@ -165,3 +165,102 @@ tests:
         exp_alerts:
           - exp_labels: {severity: warning, job: uye-mail, instance: uye-mail-uye-mail-1}
             exp_annotations: {summary: Outgoing mail has been waiting for 18m 0s; check the uye-mail log}
+
+  - name: hourly mail limit
+    interval: 1m
+    input_series:
+      - series: 'uye_mail_accepted_recipients_1h{job="uye-mail", instance="uye-mail-uye-mail-1"}'
+        values: '30 33'
+      - series: 'uye_mail_hourly_limit{job="uye-mail", instance="uye-mail-uye-mail-1"}'
+        values: '60 60'
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: MailHourlyLimitNear
+        exp_alerts: []
+      - eval_time: 1m
+        alertname: MailHourlyLimitNear
+        exp_alerts:
+          - exp_labels: {severity: warning, job: uye-mail, instance: uye-mail-uye-mail-1}
+            exp_annotations: {summary: 55% of the hourly mail limit is used}
+
+  # One failure a minute in uye, spread over the reasons; successful logins do not count, and
+  # uye-internal stays below the limit.
+  - name: failed logins
+    interval: 1m
+    input_series:
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye", event="login", error="invalid_user_credentials"}'
+        values: '0x60 0+0.5x120'
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye", event="login", error="user_not_found"}'
+        values: '0x60 0+0.5x120'
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye-internal", event="login", error="invalid_user_credentials"}'
+        values: '0x60 0+0.5x120'
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye-internal", event="login", error=""}'
+        values: '0x60 0+5x120'
+    alert_rule_test:
+      - eval_time: 1h45m
+        alertname: LoginFailuresHigh
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: LoginFailuresHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, realm: uye}
+            exp_annotations: {summary: 60 failed logins in realm uye within an hour}
+
+  - name: Turnstile refusals
+    interval: 1m
+    input_series:
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye", event="register", error="turnstile_failed"}'
+        values: '0x60 0+0.25x120'
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye", event="reset_password", error="turnstile_failed"}'
+        values: '0x60 0+0.25x120'
+      - series: 'keycloak_user_events_total{job="keycloak", realm="uye", event="register", error=""}'
+        values: '0+5x180'
+    alert_rule_test:
+      - eval_time: 1h30m
+        alertname: TurnstileRefusalsHigh
+        exp_alerts: []
+      - eval_time: 2h30m
+        alertname: TurnstileRefusalsHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, realm: uye}
+            exp_annotations: {summary: Turnstile refused 30 registrations or resets in realm uye within an hour}
+
+  # The clock of these tests starts at 0, so 0 (no copy yet) is an old copy only after 30 hours.
+  - name: offsite backup copied every day
+    interval: 5m
+    input_series:
+      - series: 'uye_pg_backup_offsite_newest_timestamp_seconds{job="postgres-backup", instance="infra-postgres-postgres-backup-1"}'
+        values: '0x240 72000x144' # a run started at 20h, copied by then
+    alert_rule_test:
+      - eval_time: 29h
+        alertname: PostgresOffsiteBackupOld
+        exp_alerts: []
+      - eval_time: 31h
+        alertname: PostgresOffsiteBackupOld
+        exp_alerts: []
+
+  - name: offsite backup stopped with its container
+    interval: 5m
+    input_series:
+      - series: 'uye_pg_backup_offsite_newest_timestamp_seconds{job="postgres-backup", instance="infra-postgres-postgres-backup-1"}'
+        values: '0x120'
+    alert_rule_test:
+      - eval_time: 29h
+        alertname: PostgresOffsiteBackupOld
+        exp_alerts: []
+      - eval_time: 31h
+        alertname: PostgresOffsiteBackupOld
+        exp_alerts:
+          - exp_labels: {severity: critical, job: postgres-backup, instance: infra-postgres-postgres-backup-1}
+            exp_annotations: {summary: 'The newest offsite Postgres backup is 1d 7h 0m 0s old; check the postgres-backup log'}
+
+  # Offsite copies are off: the service answers, but the metric does not exist.
+  - name: offsite backup not configured
+    interval: 5m
+    input_series:
+      - series: 'up{job="postgres-backup", instance="infra-postgres-postgres-backup-1"}'
+        values: '1x600'
+    alert_rule_test:
+      - eval_time: 48h
+        alertname: PostgresOffsiteBackupOld
+        exp_alerts: []
