@@ -166,6 +166,39 @@ tests:
           - exp_labels: {severity: warning, job: uye-mail, instance: uye-mail-uye-mail-1}
             exp_annotations: {summary: Outgoing mail has been waiting for 18m 0s; check the uye-mail log}
 
+  - name: mail server unhealthy, then gone
+    interval: 1m
+    input_series:
+      - series: 'uye_mail_server_healthy{job="uye-mail-server", instance="uye-mail-server-uye-mail-server-1"}'
+        values: '1x20 0x5 1x20 _x40'
+    alert_rule_test:
+      - eval_time: 26m # five minutes are a restart
+        alertname: MailServerDown
+        exp_alerts: []
+      - eval_time: 50m
+        alertname: MailServerDown
+        exp_alerts: []
+      - eval_time: 70m
+        alertname: MailServerDown
+        exp_alerts:
+          - exp_labels: {severity: critical}
+            exp_annotations: {summary: The mail server receives no mail; check the uye-mail-server log}
+
+  - name: mail stuck in the mail server
+    interval: 1m
+    input_series:
+      - series: 'uye_mail_server_queue_oldest_seconds{job="uye-mail-server", instance="uye-mail-server-uye-mail-server-1"}'
+        values: '0+60x80'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: MailServerQueueStuck
+        exp_alerts: []
+      - eval_time: 66m
+        alertname: MailServerQueueStuck
+        exp_alerts:
+          - exp_labels: {severity: warning, job: uye-mail-server, instance: uye-mail-server-uye-mail-server-1}
+            exp_annotations: {summary: Mail has been waiting in the mail server for 1h 6m 0s; check the uye-mail-server log}
+
   - name: hourly mail limit
     interval: 1m
     input_series:
@@ -264,6 +297,21 @@ tests:
       - eval_time: 48h
         alertname: PostgresOffsiteBackupOld
         exp_alerts: []
+
+  - name: mail backup every day, then none
+    interval: 5m
+    input_series:
+      - series: 'uye_mail_server_backup_newest_timestamp_seconds{job="node", instance="host"}'
+        values: '0x240 72000x480' # a run at 20h
+    alert_rule_test:
+      - eval_time: 49h
+        alertname: MailBackupOld
+        exp_alerts: []
+      - eval_time: 51h
+        alertname: MailBackupOld
+        exp_alerts:
+          - exp_labels: {severity: critical, job: node, instance: host}
+            exp_annotations: {summary: 'The newest mail backup is 1d 7h 0m 0s old; check the journal of uye-mail-server-backup'}
 
   - name: TRAWL has too few browsers
     interval: 1m

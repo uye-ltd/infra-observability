@@ -7,6 +7,7 @@
 #   job="blackbox"      HTTP probes from alloy-node; `probe` names the checked endpoint
 #   job="alloy"         collector self-metrics; `instance` = alloy-node | alloy-gateway
 #   job="uye-mail"      outbound mail relay; metrics in uye-mail relay/README.md
+#   job="uye-mail-server" inbound mail; metrics in uye-mail server/README.md
 #   job="trawl"         browser pool of TRAWL (infra-trawl)
 #   job="keycloak"      logins; counters of user events with `event`, `error` and `realm`
 #   job="postgres-backup" offsite copies; metric in infra-postgres docs/offsite-backup.md
@@ -98,6 +99,25 @@ groups:
         annotations:
           summary: "Outgoing mail has been waiting for {{ $value | humanizeDuration }}; check the uye-mail log"
 
+      # Also when the container is gone. Other servers keep trying to deliver for some days, then
+      # mail is lost.
+      - alert: MailServerDown
+        expr: absent(uye_mail_server_healthy{job="uye-mail-server"} == 1)
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The mail server receives no mail; check the uye-mail-server log"
+
+      # Answers written in the mail program, on their way to the relay.
+      - alert: MailServerQueueStuck
+        expr: uye_mail_server_queue_oldest_seconds{job="uye-mail-server"} > 3600
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Mail has been waiting in the mail server for {{ $value | humanizeDuration }}; check the uye-mail-server log"
+
   # Keycloak pauses an account after 10 wrong passwords, and infra-edge limits each address. These
   # rules see what neither does: many accounts tried from many addresses.
   - name: logins
@@ -134,6 +154,16 @@ groups:
           severity: critical
         annotations:
           summary: "The newest offsite Postgres backup is {{ $value | humanizeDuration }} old; check the postgres-backup log"
+
+      # Every night at 03:30 UTC, on the host; the value is 0 until the first success and stays after a
+      # failure (infra-ansible, uye-mail-server-backup).
+      - alert: MailBackupOld
+        expr: time() - last_over_time(uye_mail_server_backup_newest_timestamp_seconds{job="node"}[3d]) > 30 * 3600
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: "The newest mail backup is {{ $value | humanizeDuration }} old; check the journal of uye-mail-server-backup"
 
   - name: trawl
     rules:
