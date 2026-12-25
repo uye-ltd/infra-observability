@@ -1,7 +1,7 @@
 # Wrapper around upstream Grafana. Configuration, data sources and dashboards are code baked into
 # the image (no host bind mounts); this repository's CI signs the result.
 # Only users, service accounts and preferences live in the grafana-data volume.
-FROM docker.io/grafana/grafana:13.2.4@sha256:dbbc38ea21103cefb50396340cd88afec779c7e070b0a7bf5a75b4ce46651d3f
+FROM docker.io/grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-grafana" \
