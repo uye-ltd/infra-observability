@@ -14,7 +14,8 @@ People and agents ── LAN or WireGuard ─▶ infra-edge ─▶ 127.0.0.1:300
 ```
 
 Retention is 30 days for metrics and logs, and 7 days for traces. Grafana displays alerts evaluated
-by Prometheus. Alert notifications are currently disabled.
+by Prometheus; those send nothing. Grafana-managed alerts on the uye radio services go to Telegram
+through `tg-alerter`, as described in [Alerting](#alerting).
 
 People log in with **Sign in with Keycloak**; the Keycloak role `admin`, `editor` or `viewer` of the
 client `grafana` decides the Grafana role, and nobody gets in without one. The local `admin` account
@@ -37,9 +38,33 @@ Run [`playbooks/observability.yml`](https://github.com/uye-ltd/infra-ansible/blo
 from `infra-ansible`. Ansible installs the server Compose manifests and provisions the networks.
 The executor verifies the four signed GHCR images and waits for each service to become healthy.
 Its Grafana inputs are root-owned files in `/etc/uye-deploy/secrets/` named
-`grafana-admin-password`, `grafana-secret-key` and `grafana-oauth-client-secret`. Keycloak must be
+`grafana-admin-password`, `grafana-secret-key`, `grafana-oauth-client-secret` and
+`grafana-tg-alerter-secret`. Keycloak must be
 installed first (`playbooks/keycloak.yml`). The production `observability-net` and
 `observability-ingest` subnets are `172.22.0.0/26` and `172.22.0.64/26`, respectively.
+
+## Alerting
+
+`docker/grafana/provisioning/alerting/` holds the rules (folder `uyecast`), one webhook contact point
+and the notification policy. Grafana posts to `http://tg-alerter:8000/grafana`, so on the server it
+must share a Docker network with `tg-alerter`. The local stack has no `tg-alerter`.
+
+| Alert | Fires when | Severity |
+|---|---|---|
+| `TomorrowNotReady` | tomorrow is incomplete after 09:00 UTC, for 15 minutes | warning |
+| `TomorrowStillNotReady` | the same after 18:00 UTC | critical |
+| `OutboxStuck` | the oldest outbox message is over 5 minutes old, for 5 minutes | warning |
+| `BrokerDisconnected` | uyecast has no broker connection, for 10 minutes | warning |
+| `ServiceDown` | `uyecast` or `uyeradio` has no healthy scrape target, for 5 minutes | critical |
+
+`ServiceDown` fires only for a service that reported within the last 30 days: nothing is sent
+before the first deployment, and a removed service stops alerting after 30 days. The other rules
+keep their last state while their metric is missing. `tg-alerter` itself is not watched, as it could
+not deliver that alert.
+
+The webhook secret is `GRAFANA_TG_ALERTER_SECRET` (`make init` creates it), passed to Grafana as the
+file `/run/secrets/grafana_tg_alerter_secret`. `tg-alerter` needs the same value as
+`TG_ALERTER_WEBHOOK_SECRET`. Without the secret Grafana starts with a placeholder from the image.
 
 ## Querying as an agent
 

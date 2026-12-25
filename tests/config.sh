@@ -46,6 +46,7 @@ assert set(services) == expected, sorted(services)
 assert compose["secrets"]["grafana_admin_password"]["environment"] == "GRAFANA_ADMIN_PASSWORD"
 assert compose["secrets"]["grafana_secret_key"]["environment"] == "GRAFANA_SECRET_KEY"
 assert compose["secrets"]["grafana_oauth_client_secret"]["environment"] == "GRAFANA_OAUTH_CLIENT_SECRET"
+assert compose["secrets"]["grafana_tg_alerter_secret"]["environment"] == "GRAFANA_TG_ALERTER_SECRET"
 
 for name, s in services.items():
     assert s["image"] == f"ghcr.io/uye-ltd/{name}:latest", (name, s["image"])
@@ -66,7 +67,8 @@ for name, s in services.items():
         assert s.get("read_only") is True, f"{name} must keep a read-only root filesystem"
 
 assert {s["target"] for s in services["grafana"]["secrets"]} == {
-    "grafana_admin_password", "grafana_secret_key", "grafana_oauth_client_secret"}
+    "grafana_admin_password", "grafana_secret_key", "grafana_oauth_client_secret",
+    "grafana_tg_alerter_secret"}
 assert all(s.get("mode") in (0o400, "0400", 256) for s in services["grafana"]["secrets"]), services["grafana"]["secrets"]
 assert "ports" not in services["tempo"], "Tempo's OTLP ports must stay off the host"
 assert set(services["grafana"]["networks"]) == {"observability"}, "Grafana must not join the ingest network"
@@ -99,5 +101,17 @@ for dirpath, _, files in os.walk(f"{root}/docker/grafana/dashboards"):
         unknown = set(datasources(d)) - ds_uids
         assert not unknown, (f, unknown)
 assert "uye-home" in uids
+
+# Alerting: the webhook secret is read from a file, and every rule is complete.
+alerting = f"{root}/docker/grafana/provisioning/alerting"
+notifications = open(f"{alerting}/notifications.yml").read()
+assert re.findall(r"authorization_credentials: (.*)", notifications) == [
+    "$__file{/run/secrets/grafana_tg_alerter_secret}"]
+rules = open(f"{alerting}/rules.yml").read()
+count = len(re.findall(r"^      - uid:", rules, re.M))
+for key in ("noDataState", "execErrState", "severity", "summary", "description"):
+    assert len(re.findall(rf"^ +{key}:", rules, re.M)) == count, key
+# Grafana keeps annotations as written, so an escaped "$$" would reach the template.
+assert "$$" not in rules, "write {{ $labels.x }} in rule annotations"
 PY
 echo 'secret, compose and dashboard checks passed'

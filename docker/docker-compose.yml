@@ -12,6 +12,8 @@ secrets:
     environment: GRAFANA_SECRET_KEY
   grafana_oauth_client_secret:
     environment: GRAFANA_OAUTH_CLIENT_SECRET
+  grafana_tg_alerter_secret:
+    environment: GRAFANA_TG_ALERTER_SECRET
 
 x-hardening: &hardening
   restart: unless-stopped
@@ -127,6 +129,12 @@ services:
         mode: 0400
       - source: grafana_oauth_client_secret
         target: grafana_oauth_client_secret
+        uid: "472"
+        gid: "0"
+        mode: 0400
+      # Read by the alert contact point, not by a GF_* setting.
+      - source: grafana_tg_alerter_secret
+        target: grafana_tg_alerter_secret
         uid: "472"
         gid: "0"
         mode: 0400

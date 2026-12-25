@@ -1,5 +1,6 @@
 # Alerts are evaluated by Prometheus and shown in Grafana's alert list (data source-managed).
-# No Alertmanager or contact point is configured yet, so nothing leaves the server.
+# No Alertmanager is configured, so these rules send nothing. Alerts that reach Telegram are
+# Grafana-managed, in docker/grafana/provisioning/alerting/.
 #
 # Label contract with infra-telemetry (docs/telemetry-contract.md there):
 #   job="node"          host metrics from alloy-node (prometheus.exporter.unix)

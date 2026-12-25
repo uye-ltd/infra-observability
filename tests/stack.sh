@@ -11,6 +11,8 @@ telemetrygen=ghcr.io/open-telemetry/opentelemetry-collector-contrib/telemetrygen
 admin_password="$(printf '%064d' 1)"
 secret_key="$(printf '%064d' 2)"
 oauth_secret="$(printf '%064d' 3)"
+# Contains a letter: Grafana turns an all-digit provisioned value into a number.
+alert_secret="$(printf 'a%063d' 4)"
 export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci
 export PROMETHEUS_PORT=59090 LOKI_PORT=53100 GRAFANA_PORT=53000
 export OBSERVABILITY_NET="${project}-net" OBSERVABILITY_INGEST_NET="${project}-ingest"
@@ -29,9 +31,9 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-# Compose reads docker/.env from the checkout; Compose turns three keys into secret files.
-printf 'GRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\nGRAFANA_OAUTH_CLIENT_SECRET=%s\n' \
-  "$admin_password" "$secret_key" "$oauth_secret" > "$root/docker/.env"
+# Compose reads docker/.env from the checkout; Compose turns four keys into secret files.
+printf 'GRAFANA_ADMIN_PASSWORD=%s\nGRAFANA_SECRET_KEY=%s\nGRAFANA_OAUTH_CLIENT_SECRET=%s\nGRAFANA_TG_ALERTER_SECRET=%s\n' \
+  "$admin_password" "$secret_key" "$oauth_secret" "$alert_secret" > "$root/docker/.env"
 chmod 0600 "$root/docker/.env"
 
 "${compose[@]}" build
@@ -61,7 +63,7 @@ done
 # Secrets are files, never environment; no service has a host bind mount.
 for id in $("${compose[@]}" ps -q); do
   env="$(docker inspect "$id" --format '{{json .Config.Env}}')"
-  [[ "$env" != *"$admin_password"* && "$env" != *"$secret_key"* && "$env" != *"$oauth_secret"* ]] || fail "secret in environment of $id"
+  [[ "$env" != *"$admin_password"* && "$env" != *"$secret_key"* && "$env" != *"$oauth_secret"* && "$env" != *"$alert_secret"* ]] || fail "secret in environment of $id"
   [[ "$(docker inspect "$id" --format '{{json .Mounts}}')" != *'"Type":"bind"'* ]] || fail "bind mount in $id"
 done
 
@@ -76,6 +78,18 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
   || fail 'viewer token can write'
 [ "$(curl -s "${auth[@]}" "$grafana/api/search?type=dash-db" | jq '[.[].uid] | index("uye-home") != null')" = true ] \
   || fail 'home dashboard is not provisioned'
+
+# Alert provisioning: the rules, the contact point and the policy tree.
+provisioned() { curl -s -u "admin:$admin_password" "$grafana/api/v1/provisioning/$1"; }
+provisioned alert-rules | jq -e '[.[].title] | sort == ["BrokerDisconnected", "OutboxStuck", "ServiceDown",
+  "TomorrowNotReady", "TomorrowStillNotReady"]' >/dev/null || fail 'alert rules are not provisioned'
+# Annotation templates must arrive unescaped and unexpanded.
+curl -s -u "admin:$admin_password" "$grafana/api/ruler/grafana/api/v1/rules" \
+  | jq -e 'any(.[][].rules[]; .annotations.summary // "" | startswith("{{ if $labels.job }}"))' >/dev/null \
+  || fail 'rule annotation templates are altered'
+provisioned contact-points | jq -e 'any(.[]; .name == "tg-alerter" and .settings.url == "http://tg-alerter:8000/grafana")' >/dev/null \
+  || fail 'tg-alerter contact point is not provisioned'
+provisioned policies | jq -e '.receiver == "tg-alerter"' >/dev/null || fail 'notification policy is not provisioned'
 
 # An update at start can lose a data source plugin (see [plugins] in grafana.ini).
 grafana_log="$("${compose[@]}" logs --no-color grafana)"
