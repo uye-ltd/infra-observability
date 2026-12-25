@@ -5,7 +5,7 @@
 # as image layers: edit them, push to main, and the executor rolls them out.
 #
 # The registry is spelled out so the base image resolves identically on every builder.
-FROM docker.io/prom/prometheus:v3.15.0@sha256:efd719c99d83b060d9daefdcf00360461adf279f45ef5391f8d111892118753e
+FROM docker.io/prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-prometheus" \
