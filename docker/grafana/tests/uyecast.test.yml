@@ -1,0 +1,100 @@
+# promtool tests for the queries in ../provisioning/alerting/rules.yml. tests/validate-configs.sh
+# turns each query into the recording rule `grafana:<uid with underscores>`; a value above 0 alerts.
+# Test time starts at 00:00 UTC.
+rule_files:
+  - queries.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: uyecast_tomorrow_ready{job="uyecast", channel="main"}
+        values: 0x1500
+    promql_expr_test:
+      - expr: grafana:uyecast_tomorrow_warning
+        eval_time: 8h59m
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_warning{job="uyecast", channel="main"}'
+            value: 0
+      - expr: grafana:uyecast_tomorrow_warning
+        eval_time: 9h
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_warning{job="uyecast", channel="main"}'
+            value: 1
+      # The warning stays on after 18:00, so it never reports a false recovery.
+      - expr: grafana:uyecast_tomorrow_warning
+        eval_time: 18h
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_warning{job="uyecast", channel="main"}'
+            value: 1
+      - expr: grafana:uyecast_tomorrow_critical
+        eval_time: 17h59m
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_critical{job="uyecast", channel="main"}'
+            value: 0
+      - expr: grafana:uyecast_tomorrow_critical
+        eval_time: 18h
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_critical{job="uyecast", channel="main"}'
+            value: 1
+      - expr: grafana:uyecast_tomorrow_warning
+        eval_time: 24h
+        exp_samples:
+          - labels: 'grafana:uyecast_tomorrow_warning{job="uyecast", channel="main"}'
+            value: 0
+
+  - interval: 1m
+    input_series:
+      - series: uyecast_outbox_oldest_age_seconds{job="uyecast"}
+        values: 300 301
+      - series: uyecast_broker_connected{job="uyecast"}
+        values: 1 0
+    promql_expr_test:
+      - expr: grafana:uyecast_outbox_stuck
+        eval_time: 0m
+        exp_samples:
+          - labels: 'grafana:uyecast_outbox_stuck{job="uyecast"}'
+            value: 0
+      - expr: grafana:uyecast_outbox_stuck
+        eval_time: 1m
+        exp_samples:
+          - labels: 'grafana:uyecast_outbox_stuck{job="uyecast"}'
+            value: 1
+      - expr: grafana:uyecast_broker_disconnected
+        eval_time: 0m
+        exp_samples:
+          - labels: 'grafana:uyecast_broker_disconnected{job="uyecast"}'
+            value: 0
+      - expr: grafana:uyecast_broker_disconnected
+        eval_time: 1m
+        exp_samples:
+          - labels: 'grafana:uyecast_broker_disconnected{job="uyecast"}'
+            value: 1
+
+  # uyecast: up, then failing, then removed from discovery. uyeradio: never deployed.
+  - interval: 1m
+    input_series:
+      - series: up{job="uyecast", instance="uyecast"}
+        values: 1 1 0 stale
+    promql_expr_test:
+      - expr: grafana:uyecast_service_down
+        eval_time: 1m
+        exp_samples: []
+      - expr: grafana:uyecast_service_down
+        eval_time: 2m
+        exp_samples:
+          - labels: 'grafana:uyecast_service_down{job="uyecast"}'
+            value: 1
+      - expr: grafana:uyecast_service_down
+        eval_time: 1h
+        exp_samples:
+          - labels: 'grafana:uyecast_service_down{job="uyecast"}'
+            value: 1
+
+  - interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: grafana:uyecast_service_down
+        eval_time: 1h
+        exp_samples: []

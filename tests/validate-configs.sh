@@ -17,6 +17,17 @@ run -v "$root/docker/prometheus:/etc/prometheus:ro" --entrypoint promtool "$prom
   check config /etc/prometheus/prometheus.yml
 run -v "$root/docker/prometheus:/w:ro" -w /w/tests --entrypoint promtool "$prometheus" \
   test rules infra.test.yml
+# Grafana-managed rules: test their queries as Prometheus recording rules.
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+cp "$root/docker/grafana/tests/uyecast.test.yml" "$tmp/"
+awk '
+  BEGIN { print "groups:\n  - name: grafana\n    rules:" }
+  $1 == "-" && $2 == "uid:" { uid = $3; gsub(/-/, "_", uid) }
+  $1 == "expr:" { sub(/^ *expr: /, ""); printf "      - record: grafana:%s\n        expr: %s\n", uid, $0 }
+' "$root/docker/grafana/provisioning/alerting/rules.yml" > "$tmp/queries.yml"
+chmod -R a+rX "$tmp"
+run -v "$tmp:/w:ro" -w /w --entrypoint promtool "$prometheus" test rules uyecast.test.yml
 run -v "$root/docker/loki/loki.yml:/etc/loki/loki.yml:ro" "$loki" \
   -config.file=/etc/loki/loki.yml -verify-config
 run -v "$root/docker/tempo/tempo.yml:/etc/tempo/tempo.yml:ro" "$tempo" \

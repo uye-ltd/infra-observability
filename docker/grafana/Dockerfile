@@ -10,3 +10,6 @@ LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observab
 COPY grafana.ini /etc/grafana/grafana.ini
 COPY provisioning/ /etc/grafana/provisioning/
 COPY dashboards/ /etc/grafana/dashboards/
+# Not a secret. The contact point reads this file, and Grafana does not start when it is missing;
+# the Compose secret of the same name replaces it.
+COPY --chown=472:0 tg-alerter-secret.placeholder /run/secrets/grafana_tg_alerter_secret

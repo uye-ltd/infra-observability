@@ -39,13 +39,14 @@ For local development, `make init build up` uses this checkout's `docker/docker-
 
 ## Secrets
 
-Grafana receives its admin password, secret key and OAuth client secret as files under `/run/secrets/` (UID 472,
-mode 0400) and reads them through its `GF_*__FILE` settings.
+Grafana receives its admin password, secret key, OAuth client secret and alert webhook secret as files under `/run/secrets/` (UID 472,
+mode 0400) and reads them through its `GF_*__FILE` settings; alert provisioning reads the webhook secret with
+`$__file{}`.
 
 - Locally, `scripts/init-env.sh` creates `docker/.env` with `GRAFANA_ADMIN_PASSWORD`,
-  `GRAFANA_SECRET_KEY` and `GRAFANA_OAUTH_CLIENT_SECRET` (64 lowercase hex characters each).
-- On `uye-home`, the executor reads `grafana-admin-password`, `grafana-secret-key` and
-  `grafana-oauth-client-secret` from root-owned files under `/etc/uye-deploy/secrets/`.
+  `GRAFANA_SECRET_KEY`, `GRAFANA_OAUTH_CLIENT_SECRET` and `GRAFANA_TG_ALERTER_SECRET` (64 lowercase hex characters each).
+- On `uye-home`, the executor reads `grafana-admin-password`, `grafana-secret-key`,
+  `grafana-oauth-client-secret` and `grafana-tg-alerter-secret` from root-owned files under `/etc/uye-deploy/secrets/`.
 
 `scripts/lib/secrets.sh` parses the requested keys from a mode-0600 or mode-0640 file.
 
@@ -56,6 +57,15 @@ mode 0400) and reads them through its `GF_*__FILE` settings.
   (`agent-<name>`, 90-day TTL by default). Agents use their token as a bearer credential
   for the Grafana HTTP API. The script prints the token once and passes the admin credentials
   to curl via stdin (`--config -`).
+
+## Alerting
+
+- Alerts that leave the server are Grafana-managed (`docker/grafana/provisioning/alerting/`);
+  Prometheus rules only show in the alert list.
+- Grafana expands `$` in contact point settings and rule labels (literal: `$$`), but not in rule
+  annotations and queries. Keep each rule's `expr` on one line:
+  `tests/validate-configs.sh` tests it with `docker/grafana/tests/uyecast.test.yml`.
+- The `uyecast_*` metrics are a contract with the uyecast server.
 
 ## Login
 

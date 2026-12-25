@@ -1,0 +1,30 @@
+# Grafana-managed alerts (rules.yml) go to Telegram through tg-alerter. Prometheus rules do not:
+# they only show in Grafana's alert list.
+#
+# The bearer secret is a file: the Compose secret grafana_tg_alerter_secret. The image holds a
+# placeholder there, so Grafana starts without the secret and tg-alerter then refuses the posts.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: tg-alerter
+    receivers:
+      - uid: tg-alerter
+        type: webhook
+        disableResolveMessage: false
+        settings:
+          url: http://tg-alerter:8000/grafana
+          httpMethod: POST
+          authorization_scheme: Bearer
+          authorization_credentials: $__file{/run/secrets/grafana_tg_alerter_secret}
+
+# A provisioned policy replaces the whole tree, including routes made in the UI.
+# Grafana does not retry a failed webhook at once: the group is sent again when it changes or after
+# repeat_interval.
+policies:
+  - orgId: 1
+    receiver: tg-alerter
+    group_by: [grafana_folder, alertname]
+    group_wait: 30s
+    group_interval: 5m
+    repeat_interval: 12h

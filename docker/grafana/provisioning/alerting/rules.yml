@@ -1,0 +1,155 @@
+# Alerts on the uye radio services, evaluated by Grafana and sent by notifications.yml.
+# Each rule fires while its query returns a value above 0. Queries are tested in
+# ../../tests/uyecast.test.yml; keep each `expr` on one line.
+#
+# Grafana does not expand "$" in annotations and queries of rules: write {{ $labels.x }} as is.
+#
+# A dead service must raise one alert, not one per rule. Only ServiceDown reports absence or a
+# broken data source; the other rules keep their last state (KeepLast).
+apiVersion: 1
+
+groups:
+  - orgId: 1
+    name: uyecast
+    folder: uyecast
+    interval: 1m
+    rules:
+      - uid: uyecast-tomorrow-warning
+        title: TomorrowNotReady
+        condition: B
+        for: 15m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "Tomorrow is not ready on channel {{ $labels.channel }}"
+          description: "The 09:00 UTC daily build has not completed tomorrow. Check the uyecast logs and fill the day. Clears at 00:00 UTC even if the day was never built."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: '(uyecast_tomorrow_ready{job="uyecast"} == bool 0) * on() group_left() (hour() >= bool 9)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: uyecast-tomorrow-critical
+        title: TomorrowStillNotReady
+        condition: B
+        for: 15m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: critical
+        annotations:
+          summary: "Tomorrow is still not ready on channel {{ $labels.channel }} after 18:00 UTC"
+          description: "Same problem as TomorrowNotReady, now urgent: complete tomorrow in uyecast before 00:00 UTC. Clears at 00:00 UTC even if the day was never built."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: '(uyecast_tomorrow_ready{job="uyecast"} == bool 0) * on() group_left() (hour() >= bool 18)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: uyecast-outbox-stuck
+        title: OutboxStuck
+        condition: B
+        for: 5m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "uyecast messages have waited more than 5 minutes to be published"
+          description: "Check that RabbitMQ is up and read the uyecast logs for publish errors."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'uyecast_outbox_oldest_age_seconds{job="uyecast"} > bool 300'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: uyecast-broker-disconnected
+        title: BrokerDisconnected
+        condition: B
+        for: 10m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "uyecast has no connection to RabbitMQ"
+          description: "Check the RabbitMQ container, its network and the uyecast credentials. Restart uyecast if the broker is healthy."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'uyecast_broker_connected{job="uyecast"} == bool 0'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: uyecast-service-down
+        title: ServiceDown
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ if $labels.job }}{{ $labels.job }} is down or not reporting metrics{{ else }}Grafana cannot check the services: Prometheus query failed{{ end }}"
+          description: "Check the container with docker ps and its logs. If several services are down at once, check alloy-node and Prometheus."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'group by (job) (present_over_time(up{job=~"uyecast|uyeradio"}[30d])) unless group by (job) (up{job=~"uyecast|uyeradio"} == 1)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
