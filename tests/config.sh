@@ -40,7 +40,7 @@ python3 - "$root" "$tmp/compose.json" <<'PY'
 import json, os, re, sys
 root, compose = sys.argv[1], json.load(open(sys.argv[2]))
 services = compose["services"]
-expected = {"prometheus", "loki", "tempo", "grafana"}
+expected = {"prometheus", "loki", "tempo", "alertmanager", "grafana"}
 assert set(services) == expected, sorted(services)
 
 assert compose["secrets"]["grafana_admin_password"]["environment"] == "GRAFANA_ADMIN_PASSWORD"
@@ -63,14 +63,19 @@ for name, s in services.items():
     for key in s.get("environment") or {}:
         if re.search(r"PASSWORD|SECRET|TOKEN|KEY", key):
             assert key.endswith("__FILE"), f"{name}: {key} must point at a secret file"
-    if name != "grafana":
+    # Services with environment-sourced secrets cannot have a read-only root filesystem.
+    if name not in ("grafana", "alertmanager"):
         assert s.get("read_only") is True, f"{name} must keep a read-only root filesystem"
 
 assert {s["target"] for s in services["grafana"]["secrets"]} == {
     "grafana_admin_password", "grafana_secret_key", "grafana_oauth_client_secret",
     "grafana_tg_alerter_secret"}
 assert all(s.get("mode") in (0o400, "0400", 256) for s in services["grafana"]["secrets"]), services["grafana"]["secrets"]
+assert [s["target"] for s in services["alertmanager"]["secrets"]] == ["grafana_tg_alerter_secret"]
+assert all(s.get("mode") in (0o400, "0400", 256) for s in services["alertmanager"]["secrets"]), services["alertmanager"]["secrets"]
 assert "ports" not in services["tempo"], "Tempo's OTLP ports must stay off the host"
+assert "ports" not in services["alertmanager"], "Alertmanager has no authentication"
+assert set(services["alertmanager"]["networks"]) == {"observability"}, "Alertmanager must not join the ingest network"
 assert set(services["grafana"]["networks"]) == {"observability"}, "Grafana must not join the ingest network"
 for name in ("prometheus", "loki", "tempo"):
     assert set(services[name]["networks"]) == {"observability", "ingest"}, name
@@ -101,8 +106,14 @@ for dirpath, _, files in os.walk(f"{root}/docker/grafana/dashboards"):
         unknown = set(datasources(d)) - ds_uids
         assert not unknown, (f, unknown)
 assert "uye-home" in uids
+infra_rules = open(f"{root}/docker/prometheus/rules/infra.yml").read()
+linked = re.findall(r"dashboard_url: https://grafana\.uye\.rocks/d/(\S+)", infra_rules)
+assert linked and set(linked) <= uids, set(linked) - uids
 
 # Alerting: the webhook secret is read from a file, and every rule is complete.
+alertmanager = open(f"{root}/docker/alertmanager/alertmanager.yml").read()
+assert re.findall(r"credentials_file: (.*)", alertmanager) == ["/run/secrets/grafana_tg_alerter_secret"] * 2
+assert not re.search(r"^ +credentials:", alertmanager, re.M), "the secret must stay in its file"
 alerting = f"{root}/docker/grafana/provisioning/alerting"
 notifications = open(f"{alerting}/notifications.yml").read()
 assert re.findall(r"authorization_credentials: (.*)", notifications) == [

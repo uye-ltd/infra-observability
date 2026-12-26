@@ -103,7 +103,7 @@
         "overrides": []
       },
       "options": {
-        "alertInstanceLabelFilter": "",
+        "alertInstanceLabelFilter": "{alertname!=\"Watchdog\"}",
         "groupMode": "default",
         "maxItems": 20,
         "sortOrder": 1,

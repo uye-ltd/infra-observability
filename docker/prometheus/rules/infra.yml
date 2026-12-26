@@ -1,6 +1,7 @@
-# Alerts are evaluated by Prometheus and shown in Grafana's alert list (data source-managed).
-# No Alertmanager is configured, so these rules send nothing. Alerts that reach Telegram are
-# Grafana-managed, in docker/grafana/provisioning/alerting/.
+# Alerts are evaluated by Prometheus, shown in Grafana's alert list (data source-managed) and sent
+# by Alertmanager to Telegram through tg-alerter (../../alertmanager/alertmanager.yml). The
+# Grafana-managed rules are in docker/grafana/provisioning/alerting/. tg-alerter shows the
+# dashboard_url annotation as a link.
 #
 # Label contract with infra-telemetry (docs/telemetry-contract.md there):
 #   job="node"          host metrics from alloy-node (prometheus.exporter.unix)
@@ -16,13 +17,22 @@
 groups:
   - name: backend
     rules:
+      # The dead man's switch: Alertmanager forwards it to tg-alerter's heartbeat.
+      - alert: Watchdog
+        expr: vector(1)
+        labels:
+          severity: none
+        annotations:
+          summary: "Always firing; it proves that alerts travel from Prometheus to tg-alerter"
+
       - alert: BackendComponentDown
-        expr: up{job=~"loki|tempo|grafana"} == 0
+        expr: up{job=~"loki|tempo|grafana|alertmanager"} == 0
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "{{ $labels.job }} is not answering Prometheus scrapes"
+          dashboard_url: https://grafana.uye.rocks/d/uye-observability
 
       - alert: CollectorSilent
         expr: absent_over_time(node_load1{job="node"}[10m])
@@ -30,6 +40,7 @@ groups:
           severity: critical
         annotations:
           summary: alloy-node has pushed no host metrics for 10 minutes
+          dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: host
     rules:
@@ -42,6 +53,7 @@ groups:
           severity: warning
         annotations:
           summary: "{{ $labels.mountpoint }} is {{ $value | humanizePercentage }} full"
+          dashboard_url: https://grafana.uye.rocks/d/uye-home
 
       - alert: HostMemoryLow
         expr: node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 0.10
@@ -50,6 +62,7 @@ groups:
           severity: warning
         annotations:
           summary: "Only {{ $value | humanizePercentage }} of memory is available"
+          dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: containers
     rules:
@@ -61,6 +74,7 @@ groups:
           severity: warning
         annotations:
           summary: "Container {{ $labels.name }} restarted {{ $value | humanize }} times in 15 minutes"
+          dashboard_url: https://grafana.uye.rocks/d/uye-containers
 
       - alert: ContainerMemoryNearLimit
         expr: |
@@ -71,6 +85,7 @@ groups:
           severity: warning
         annotations:
           summary: "Container {{ $labels.name }} uses {{ $value | humanizePercentage }} of its memory limit"
+          dashboard_url: https://grafana.uye.rocks/d/uye-containers
 
   - name: mail
     rules:
@@ -194,9 +209,10 @@ groups:
           severity: critical
         annotations:
           summary: "Probe {{ $labels.probe }} is failing"
+          dashboard_url: https://grafana.uye.rocks/d/uye-home
 
       - alert: ScrapeTargetDown
-        expr: up{job!~"prometheus|loki|tempo|grafana"} == 0
+        expr: up{job!~"prometheus|loki|tempo|grafana|alertmanager"} == 0
         for: 5m
         labels:
           severity: warning

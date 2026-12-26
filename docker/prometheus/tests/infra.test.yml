@@ -21,9 +21,37 @@ tests:
         alertname: BackendComponentDown
         exp_alerts:
           - exp_labels: {severity: critical, job: loki, instance: "loki:3100"}
-            exp_annotations: {summary: loki is not answering Prometheus scrapes}
+            exp_annotations:
+              summary: loki is not answering Prometheus scrapes
+              dashboard_url: https://grafana.uye.rocks/d/uye-observability
       - eval_time: 6m
         alertname: CollectorSilent
+        exp_alerts: []
+
+  - name: Watchdog always fires
+    interval: 1m
+    alert_rule_test:
+      - eval_time: 0m
+        alertname: Watchdog
+        exp_alerts:
+          - exp_labels: {severity: none}
+            exp_annotations: {summary: Always firing; it proves that alerts travel from Prometheus to tg-alerter}
+
+  - name: Alertmanager down
+    interval: 1m
+    input_series:
+      - series: 'up{job="alertmanager", instance="alertmanager:9093"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: BackendComponentDown
+        exp_alerts:
+          - exp_labels: {severity: critical, job: alertmanager, instance: "alertmanager:9093"}
+            exp_annotations:
+              summary: alertmanager is not answering Prometheus scrapes
+              dashboard_url: https://grafana.uye.rocks/d/uye-observability
+      - eval_time: 6m
+        alertname: ScrapeTargetDown
         exp_alerts: []
 
   - name: collector stops pushing
@@ -39,7 +67,9 @@ tests:
         alertname: CollectorSilent
         exp_alerts:
           - exp_labels: {severity: critical, job: node}
-            exp_annotations: {summary: alloy-node has pushed no host metrics for 10 minutes}
+            exp_annotations:
+              summary: alloy-node has pushed no host metrics for 10 minutes
+              dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: disk usage ignores tmpfs
     interval: 1m
@@ -57,7 +87,9 @@ tests:
         alertname: HostDiskAlmostFull
         exp_alerts:
           - exp_labels: {severity: warning, job: node, mountpoint: /, fstype: ext4}
-            exp_annotations: {summary: / is 90% full}
+            exp_annotations:
+              summary: / is 90% full
+              dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: low memory
     interval: 1m
@@ -71,7 +103,9 @@ tests:
         alertname: HostMemoryLow
         exp_alerts:
           - exp_labels: {severity: warning, job: node}
-            exp_annotations: {summary: Only 5% of memory is available}
+            exp_annotations:
+              summary: Only 5% of memory is available
+              dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: restart loop
     interval: 1m
@@ -85,7 +119,9 @@ tests:
         alertname: ContainerRestarting
         exp_alerts:
           - exp_labels: {severity: warning, job: docker-stats, name: uye-edge}
-            exp_annotations: {summary: Container uye-edge restarted 3 times in 15 minutes}
+            exp_annotations:
+              summary: Container uye-edge restarted 3 times in 15 minutes
+              dashboard_url: https://grafana.uye.rocks/d/uye-containers
 
   - name: memory near the container limit
     interval: 1m
@@ -106,7 +142,9 @@ tests:
         alertname: ContainerMemoryNearLimit
         exp_alerts:
           - exp_labels: {severity: warning, job: docker-stats, name: grafana}
-            exp_annotations: {summary: Container grafana uses 95% of its memory limit}
+            exp_annotations:
+              summary: Container grafana uses 95% of its memory limit
+              dashboard_url: https://grafana.uye.rocks/d/uye-containers
 
   - name: endpoint probe failure
     interval: 1m
@@ -118,7 +156,9 @@ tests:
         alertname: EndpointDown
         exp_alerts:
           - exp_labels: {severity: critical, job: blackbox, probe: edge}
-            exp_annotations: {summary: Probe edge is failing}
+            exp_annotations:
+              summary: Probe edge is failing
+              dashboard_url: https://grafana.uye.rocks/d/uye-home
 
   - name: collector scrape targets
     interval: 1m

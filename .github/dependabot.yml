@@ -6,6 +6,7 @@ updates:
       - /docker/prometheus
       - /docker/loki
       - /docker/tempo
+      - /docker/alertmanager
       - /docker/grafana
     schedule:
       interval: weekly
