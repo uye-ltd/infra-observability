@@ -81,8 +81,8 @@ status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 # Alert provisioning: the rules, the contact point and the policy tree.
 provisioned() { curl -s -u "admin:$admin_password" "$grafana/api/v1/provisioning/$1"; }
-provisioned alert-rules | jq -e '[.[].title] | sort == ["BrokerDisconnected", "OutboxStuck", "ServiceDown",
-  "TomorrowNotReady", "TomorrowStillNotReady"]' >/dev/null || fail 'alert rules are not provisioned'
+provisioned alert-rules | jq -e '[.[].title] | sort == ["BrokerDisconnected", "CatalogNotBuilt", "OutboxStuck",
+  "ServiceDown", "ServiceDown", "TomorrowNotReady", "TomorrowStillNotReady", "WorkerHung"]' >/dev/null || fail 'alert rules are not provisioned'
 # Annotation templates must arrive unescaped and unexpanded.
 curl -s -u "admin:$admin_password" "$grafana/api/ruler/grafana/api/v1/rules" \
   | jq -e 'any(.[][].rules[]; .annotations.summary // "" | startswith("{{ if $labels.job }}"))' >/dev/null \
