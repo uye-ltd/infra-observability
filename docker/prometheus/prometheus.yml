@@ -25,6 +25,11 @@ storage:
     # Pushed samples may arrive late after a collector restart or a remote_write retry.
     out_of_order_time_window: 30m
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: [alertmanager:9093]
+
 scrape_configs:
   - job_name: prometheus
     static_configs:
@@ -41,3 +46,7 @@ scrape_configs:
   - job_name: grafana
     static_configs:
       - targets: [grafana:3000]
+
+  - job_name: alertmanager
+    static_configs:
+      - targets: [alertmanager:9093]

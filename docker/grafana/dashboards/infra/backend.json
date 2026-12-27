@@ -31,7 +31,7 @@
       },
       "targets": [
         {
-          "expr": "up{job=~\"prometheus|loki|tempo|grafana\"}",
+          "expr": "up{job=~\"prometheus|loki|tempo|grafana|alertmanager\"}",
           "range": false,
           "instant": true,
           "legendFormat": "{{job}}",
@@ -237,7 +237,7 @@
       },
       "targets": [
         {
-          "expr": "process_resident_memory_bytes{job=~\"prometheus|loki|tempo|grafana\"}",
+          "expr": "process_resident_memory_bytes{job=~\"prometheus|loki|tempo|grafana|alertmanager\"}",
           "range": true,
           "instant": false,
           "legendFormat": "{{job}}",

@@ -4,7 +4,8 @@ name: infra-observability
 # Published ports bind to 127.0.0.1. On uye-home, infra-ansible installs the server Compose manifests
 # and supplies the secrets from root-owned files.
 #
-# Local Compose reads docker/.env and passes the secret values to Grafana as files under /run/secrets.
+# Local Compose reads docker/.env and passes the secret values to Grafana and Alertmanager as files
+# under /run/secrets.
 secrets:
   grafana_admin_password:
     environment: GRAFANA_ADMIN_PASSWORD
@@ -93,6 +94,35 @@ services:
       - observability
       - ingest
 
+  alertmanager:
+    <<: *hardening
+    image: ghcr.io/uye-ltd/alertmanager:${ALERTMANAGER_TAG:-latest}
+    pull_policy: never
+    build:
+      context: ./alertmanager
+    mem_limit: 128m
+    # Compose copies environment-sourced secrets into the container filesystem, which a read-only
+    # root filesystem rejects. The other hardening options still apply.
+    read_only: false
+    # No published ports: Prometheus reaches it on the observability network. On the server it also
+    # joins tg-alerter-net.
+    volumes:
+      - alertmanager-data:/alertmanager
+    secrets:
+      - source: grafana_tg_alerter_secret
+        target: grafana_tg_alerter_secret
+        uid: "65534"
+        gid: "65534"
+        mode: 0400
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - observability
+
   grafana:
     <<: *hardening
     image: ghcr.io/uye-ltd/grafana:${GRAFANA_TAG:-latest}
@@ -151,6 +181,7 @@ volumes:
   prometheus-data:
   loki-data:
   tempo-data:
+  alertmanager-data:
   grafana-data:
 
 # Local network defaults within 172.21.0.0/16. Ansible declares the server networks separately.

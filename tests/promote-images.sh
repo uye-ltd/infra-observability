@@ -20,7 +20,7 @@ name="${ref##*/}"
 name="${name%%:*}"
 [ ! -e "$STATE/fail_$name" ] || exit 1
 case "$name" in
-  prometheus) char=a ;; loki) char=b ;; tempo) char=c ;; grafana) char=d ;;
+  prometheus) char=a ;; loki) char=b ;; tempo) char=c ;; grafana) char=d ;; alertmanager) char=e ;;
   *) exit 1 ;;
 esac
 digest="sha256:$(printf '%064d' 0 | tr 0 "$char")"
@@ -52,12 +52,12 @@ count() { grep -c "^$1 " "$CALLS" || true; }
 
 reset
 run
-[ "$(count cosign)" -eq 4 ] && [ "$(count docker)" -eq 4 ]
+[ "$(count cosign)" -eq 5 ] && [ "$(count docker)" -eq 5 ]
 # Every signature is checked before the first tag moves.
-[ "$(head -n 4 "$CALLS" | grep -c '^cosign ')" -eq 4 ]
+[ "$(head -n 5 "$CALLS" | grep -c '^cosign ')" -eq 5 ]
 grep -q -- '--certificate-identity https://github.com/uye-ltd/infra-observability/.github/workflows/ci.yml@refs/heads/main' "$CALLS"
 grep -q -- '--prefer-index=false' "$CALLS"
-for name in prometheus loki tempo grafana; do
+for name in prometheus loki tempo alertmanager grafana; do
   grep -q -- "--tag ghcr.io/uye-ltd/$name:latest" "$CALLS"
 done
 

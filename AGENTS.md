@@ -9,8 +9,8 @@ message. Never run `git commit`; the user commits manually.
 
 The observability backend for the single UYE server: storage, queries, UI and the agent API.
 
-- **This repo:** Prometheus (metrics), Loki (logs), Tempo 3 (traces), Grafana (UI, alert list,
-  HTTP API). It owns retention, data sources, dashboards, alert rules and Grafana authentication.
+- **This repo:** Prometheus (metrics), Loki (logs), Tempo 3 (traces), Alertmanager (delivery of
+  Prometheus alerts), Grafana (UI, alert list, HTTP API). It owns retention, data sources, dashboards, alert rules and Grafana authentication.
   The local Compose stack declares `observability-net` and `observability-ingest`.
 - **infra-telemetry:** every collector. Alloy agents push into this backend; nothing here
   scrapes host or application targets. The only scrape targets in `prometheus.yml` are the
@@ -25,13 +25,13 @@ documented in `docker/prometheus/rules/infra.yml` and infra-telemetry's
 
 ## Delivery
 
-On `main`, GitHub-hosted jobs build four images with docker buildx, push SHA tags and cosign-sign
-their digests. `promote` verifies all four signatures before moving any `latest`.
+On `main`, GitHub-hosted jobs build five images with docker buildx, push SHA tags and cosign-sign
+their digests. `promote` verifies all five signatures before moving any `latest`.
 
 For server deployment, `playbooks/observability.yml` in infra-ansible installs the server Compose
 manifests. The executor verifies the signing identity
 (`infra-observability/.github/workflows/ci.yml@refs/heads/main`) and checks that each image's
-`org.opencontainers.image.revision` label equals the commit SHA before deploying the four services.
+`org.opencontainers.image.revision` label equals the commit SHA before deploying the five services.
 Services start after infra-postgres and before infra-telemetry, which pushes into this backend.
 
 For local development, `make init build up` uses this checkout's `docker/docker-compose.yml` and
@@ -41,7 +41,8 @@ For local development, `make init build up` uses this checkout's `docker/docker-
 
 Grafana receives its admin password, secret key, OAuth client secret and alert webhook secret as files under `/run/secrets/` (UID 472,
 mode 0400) and reads them through its `GF_*__FILE` settings; alert provisioning reads the webhook secret with
-`$__file{}`.
+`$__file{}`. Alertmanager receives the alert webhook secret only (UID 65534, mode 0400) and reads it
+through `credentials_file`.
 
 - Locally, `scripts/init-env.sh` creates `docker/.env` with `GRAFANA_ADMIN_PASSWORD`,
   `GRAFANA_SECRET_KEY`, `GRAFANA_OAUTH_CLIENT_SECRET` and `GRAFANA_TG_ALERTER_SECRET` (64 lowercase hex characters each).
@@ -60,8 +61,15 @@ mode 0400) and reads them through its `GF_*__FILE` settings; alert provisioning 
 
 ## Alerting
 
-- Alerts that leave the server are Grafana-managed (`docker/grafana/provisioning/alerting/`);
-  Prometheus rules only show in the alert list.
+- Prometheus rules (`docker/prometheus/rules/`) reach Telegram through Alertmanager
+  (`docker/alertmanager/alertmanager.yml`); Grafana-managed rules
+  (`docker/grafana/provisioning/alerting/`) go from Grafana to `tg-alerter` directly.
+- Dead man's switch: the always-firing `Watchdog` rule is routed to `tg-alerter`'s `/heartbeat`,
+  which pings an external monitor. Keep the rule and its route.
+- A `dashboard_url` annotation links the alert to a dashboard; `tests/config.sh` checks the UID.
+- On the server Alertmanager needs the webhook secret and the networks `observability-net` and
+  `tg-alerter-net` from infra-ansible, with a writable root filesystem as long as the executor
+  passes secrets as environment variables.
 - Grafana expands `$` in contact point settings and rule labels (literal: `$$`), but not in rule
   annotations and queries. Keep each rule's `expr` on one line:
   `tests/validate-configs.sh` tests it with `docker/grafana/tests/uyecast.test.yml`.
@@ -86,20 +94,21 @@ People log in through Keycloak (realm `uye-internal`, contract in the infra-keyc
 
 ## Compose constraints
 
-- No host bind mounts. Configuration is baked into the four wrapper images. State lives in named
-  volumes (`prometheus-data`, `loki-data`, `tempo-data`, `grafana-data`) with no backups, since
-  telemetry is disposable. Dashboards and data sources are code; only users, service accounts
+- No host bind mounts. Configuration is baked into the five wrapper images. State lives in named
+  volumes (`prometheus-data`, `loki-data`, `tempo-data`, `alertmanager-data`, `grafana-data`) with no
+  backups, since telemetry and silences are disposable. Dashboards and data sources are code; only users, service accounts
   and preferences live in `grafana-data`.
 - Every published port binds to 127.0.0.1: Prometheus `9090` and Loki `3100` for the host-network
-  alloy-node, and Grafana `3000` for infra-edge. Tempo accepts traffic on its Docker networks.
+  alloy-node, and Grafana `3000` for infra-edge. Tempo and Alertmanager accept traffic on their
+  Docker networks only.
 - `observability-ingest` is `internal: true` and contains only Prometheus, Loki and Tempo.
   infra-telemetry's alloy-gateway joins it as an external network. Grafana joins `observability-net`
   and, on the server, `auth-net`. The local stack has no Keycloak, so it turns the OAuth login off.
 - The local subnets for `observability-net` and `observability-ingest` default to `172.21.0.0/26`
   and `172.21.0.64/26`. Ansible sets them to `172.22.0.0/26` and `172.22.0.64/26` on `uye-home`.
 - Services have `cap_drop: ALL`, `no-new-privileges`, a memory limit, capped json-file logs and
-  a healthcheck. All except Grafana run with a read-only root filesystem: Compose must write
-  environment-sourced secrets into Grafana's filesystem. The Loki wrapper adds a digest-pinned
+  a healthcheck. All except Grafana and Alertmanager run with a read-only root filesystem: Compose
+  must write environment-sourced secrets into their filesystems. The Loki wrapper adds a digest-pinned
   static BusyBox for its health check.
 - Optional variables have defaults, so `compose config` works without `.env`.
 - Base images are pinned by tag and digest; use fully qualified `docker.io/...` names.
@@ -112,6 +121,7 @@ People log in through Keycloak (realm `uye-internal`, contract in the infra-keyc
   graphs to Prometheus with exemplars.
 - **Prometheus** receives `remote_write` and OTLP (`--web.enable-remote-write-receiver`,
   `--web.enable-otlp-receiver`, out-of-order window 30m). Retention is 30 days or 20 GB.
+- **Alertmanager** runs as a single instance with clustering off.
 - **Loki** retention is 30 days via the compactor; structured metadata is enabled for OTLP.
 - Dashboards and Grafana HTTP API clients reference the fixed data source UIDs `prometheus`,
   `loki` and `tempo`.
@@ -131,11 +141,12 @@ make agent-token NAME=claude
   ports, secrets as files, hardening),
   the secret parser's failure paths, and dashboard data source references.
 - `tests/validate-configs.sh` runs `promtool check config`, `promtool test rules` against
-  `docker/prometheus/tests/infra.test.yml`, `loki -verify-config` and
-  `tempo -config.verify=true`, each from the same base image the wrapper uses. Every alert rule
+  `docker/prometheus/tests/infra.test.yml`, `loki -verify-config`,
+  `tempo -config.verify=true` and `amtool check-config` with route tests, each from the same base image the wrapper uses. Every alert rule
   has a unit test.
 - `tests/stack.sh` checks startup through a restricted socket proxy, secret and bind-mount leaks, Viewer token
-  scope, OTLP round trips for all three signals, Tempo span metrics, and ingest network isolation.
+  scope, OTLP round trips for all three signals, Tempo span metrics, Watchdog arriving in Alertmanager, and ingest
+  network isolation.
 - `tests/login.sh` starts Keycloak from pinned digests with infra-keycloak's Compose file and test
   browser at a pinned commit. It covers role mapping, refusals, account linking, logout, refresh and
   the local admin with Keycloak stopped. Run it after changing `grafana.ini` or the Grafana version;

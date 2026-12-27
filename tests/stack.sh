@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# End-to-end: build the four images, start them through a socket proxy as a Compose-only
+# End-to-end: build the five images, start them through a socket proxy as a Compose-only
 # executor would, push traces/metrics/logs over the ingest network and read them back through the
 # Grafana HTTP API with a per-agent Viewer token.
 set -euo pipefail
@@ -13,7 +13,7 @@ secret_key="$(printf '%064d' 2)"
 oauth_secret="$(printf '%064d' 3)"
 # Contains a letter: Grafana turns an all-digit provisioned value into a number.
 alert_secret="$(printf 'a%063d' 4)"
-export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci
+export PROMETHEUS_TAG=ci LOKI_TAG=ci TEMPO_TAG=ci GRAFANA_TAG=ci ALERTMANAGER_TAG=ci
 export PROMETHEUS_PORT=59090 LOKI_PORT=53100 GRAFANA_PORT=53000
 export OBSERVABILITY_NET="${project}-net" OBSERVABILITY_INGEST_NET="${project}-ingest"
 # Test-only subnets avoid clashing with networks a developer's Docker Desktop already assigned.
@@ -56,7 +56,7 @@ wait_healthy() {
   done
   fail "$1 did not become healthy"
 }
-for service in prometheus loki tempo grafana; do
+for service in prometheus loki tempo alertmanager grafana; do
   wait_healthy "$service"
 done
 
@@ -122,5 +122,13 @@ eventually 'OTLP metrics did not reach Prometheus' has_metric
 eventually 'OTLP logs did not reach Loki' has_logs
 eventually 'OTLP traces did not reach Tempo' has_traces
 eventually "Tempo's metrics-generator did not write span metrics" has_span_metrics
+
+# Prometheus hands its alerts to Alertmanager, which routes Watchdog to the heartbeat.
+has_watchdog() {
+  docker run --rm --network "$OBSERVABILITY_NET" --entrypoint /bin/busybox "ghcr.io/uye-ltd/loki:ci" \
+    wget -q -O - http://alertmanager:9093/api/v2/alerts 2>/dev/null \
+    | jq -e 'any(.[]; .labels.alertname == "Watchdog" and [.receivers[].name] == ["heartbeat"])' >/dev/null
+}
+eventually 'Watchdog did not reach Alertmanager' has_watchdog
 
 echo 'Backend stack deploys through the socket proxy and telemetry round-trips through Grafana'

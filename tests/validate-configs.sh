@@ -7,7 +7,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 # The FROM line is the single source of truth for each tool's version.
 base() { sed -n 's/^FROM \(docker\.io\/[^ ]*\)$/\1/p' "$root/docker/$1/Dockerfile" | tail -n 1; }
 prometheus="$(base prometheus)" loki="$(base loki)" tempo="$(base tempo)"
-for image in "$prometheus" "$loki" "$tempo"; do
+alertmanager="$(base alertmanager)"
+for image in "$prometheus" "$loki" "$tempo" "$alertmanager"; do
   [[ "$image" == *@sha256:* ]] || { echo "unpinned base image: '$image'" >&2; exit 1; }
 done
 
@@ -32,4 +33,14 @@ run -v "$root/docker/loki/loki.yml:/etc/loki/loki.yml:ro" "$loki" \
   -config.file=/etc/loki/loki.yml -verify-config
 run -v "$root/docker/tempo/tempo.yml:/etc/tempo/tempo.yml:ro" "$tempo" \
   -config.file=/etc/tempo/tempo.yml -config.verify=true
-echo 'Prometheus, Loki and Tempo configs are valid; alert rule tests passed'
+amtool() {
+  run -v "$root/docker/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro" \
+    --entrypoint amtool "$alertmanager" "$@"
+}
+amtool check-config /etc/alertmanager/alertmanager.yml
+routes() {
+  amtool config routes test --config.file=/etc/alertmanager/alertmanager.yml --verify.receivers="$1" "${@:2}"
+}
+routes heartbeat alertname=Watchdog severity=none
+routes tg-alerter alertname=EndpointDown severity=critical
+echo 'Prometheus, Loki, Tempo and Alertmanager configs are valid; alert rule tests passed'

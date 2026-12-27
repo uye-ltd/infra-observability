@@ -1,5 +1,5 @@
-# Grafana-managed alerts (rules.yml) go to Telegram through tg-alerter. Prometheus rules do not:
-# they only show in Grafana's alert list.
+# Grafana-managed alerts (rules.yml) go to Telegram through tg-alerter. Prometheus rules reach it
+# through Alertmanager (docker/alertmanager/) instead.
 #
 # The bearer secret is a file: the Compose secret grafana_tg_alerter_secret. The image holds a
 # placeholder there, so Grafana starts without the secret and tg-alerter then refuses the posts.
@@ -20,11 +20,11 @@ contactPoints:
 
 # A provisioned policy replaces the whole tree, including routes made in the UI.
 # Grafana does not retry a failed webhook at once: the group is sent again when it changes or after
-# repeat_interval.
+# repeat_interval. tg-alerter turns repeats of critical alerts into reminders at most every 3 hours.
 policies:
   - orgId: 1
     receiver: tg-alerter
     group_by: [grafana_folder, alertname]
     group_wait: 30s
     group_interval: 5m
-    repeat_interval: 12h
+    repeat_interval: 4h

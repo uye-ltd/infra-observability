@@ -25,7 +25,7 @@ jobs:
       - name: Check secrets, Compose and dashboards
         run: tests/config.sh
 
-      - name: Validate Prometheus, Loki and Tempo configs; unit-test alert rules
+      - name: Validate Prometheus, Loki, Tempo and Alertmanager configs; unit-test alert rules
         run: tests/validate-configs.sh
 
       - name: Check signed image promotion rules
@@ -69,7 +69,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [prometheus, loki, tempo, grafana]
+        image: [prometheus, loki, tempo, alertmanager, grafana]
 
     env:
       IMAGE: ghcr.io/uye-ltd/${{ matrix.image }}

@@ -1,7 +1,7 @@
 # infra-observability
 
-Observability backend for UYE. Prometheus stores metrics, Loki stores logs, Tempo stores traces, and
-Grafana provides dashboards, alerts and an HTTP API.
+Observability backend for UYE. Prometheus stores metrics, Loki stores logs, Tempo stores traces,
+Alertmanager delivers Prometheus alerts, and Grafana provides dashboards, alerts and an HTTP API.
 
 Traffic on `uye-home` follows these paths.
 
@@ -13,9 +13,9 @@ Alloy gateway ── OTLP via observability-ingest ─────────�
 People and agents ── LAN or WireGuard ─▶ infra-edge ─▶ 127.0.0.1:3000 Grafana
 ```
 
-Retention is 30 days for metrics and logs, and 7 days for traces. Grafana displays alerts evaluated
-by Prometheus; those send nothing. Grafana-managed alerts on the uye radio services go to Telegram
-through `tg-alerter`, as described in [Alerting](#alerting).
+Retention is 30 days for metrics and logs, and 7 days for traces. Alerts go to Telegram through
+`tg-alerter`: those evaluated by Prometheus by way of Alertmanager, the Grafana-managed ones on the
+uye radio services directly, as described in [Alerting](#alerting).
 
 People log in with **Sign in with Keycloak**; the Keycloak role `admin`, `editor` or `viewer` of the
 client `grafana` decides the Grafana role, and nobody gets in without one. The local `admin` account
@@ -36,8 +36,10 @@ checkout with Docker available.
 
 Run [`playbooks/observability.yml`](https://github.com/uye-ltd/infra-ansible/blob/main/playbooks/observability.yml)
 from `infra-ansible`. Ansible installs the server Compose manifests and provisions the networks.
-The executor verifies the four signed GHCR images and waits for each service to become healthy.
-Its Grafana inputs are root-owned files in `/etc/uye-deploy/secrets/` named
+The executor verifies the five signed GHCR images and waits for each service to become healthy.
+The Alertmanager image needs the secret `grafana-tg-alerter-secret` and the networks
+`observability-net` (from Prometheus) and `tg-alerter-net` (to `tg-alerter`), both provisioned by
+`infra-ansible`. The Grafana secret inputs are root-owned files in `/etc/uye-deploy/secrets/` named
 `grafana-admin-password`, `grafana-secret-key`, `grafana-oauth-client-secret` and
 `grafana-tg-alerter-secret`. Keycloak must be
 installed first (`playbooks/keycloak.yml`). The production `observability-net` and
@@ -45,9 +47,25 @@ installed first (`playbooks/keycloak.yml`). The production `observability-net` a
 
 ## Alerting
 
+Both paths end at `http://tg-alerter:8000`, so on the server Grafana and Alertmanager must share a
+Docker network (`tg-alerter-net`) with `tg-alerter`. The local stack has no `tg-alerter`.
+
+### Prometheus rules
+
+`docker/prometheus/rules/` holds the rules. Prometheus sends their alerts to Alertmanager
+(`docker/alertmanager/alertmanager.yml`), which posts them to `/grafana`, grouped by `alertname`,
+with resolve messages and a repeat every 4 hours. A `dashboard_url` annotation becomes a link in the
+message.
+
+The `Watchdog` rule always fires. Alertmanager posts it to `/heartbeat` about every 5 minutes, and
+`tg-alerter` answers 200 only when Telegram is reachable and it has pinged an external monitor, else
+503. The monitor reports the missing pings when Prometheus, Alertmanager, `tg-alerter`, the way to
+Telegram or the whole server is down.
+
+### Grafana-managed rules
+
 `docker/grafana/provisioning/alerting/` holds the rules (folder `uyecast`), one webhook contact point
-and the notification policy. Grafana posts to `http://tg-alerter:8000/grafana`, so on the server it
-must share a Docker network with `tg-alerter`. The local stack has no `tg-alerter`.
+and the notification policy. Grafana posts them to `/grafana` itself.
 
 | Alert | Fires when | Severity |
 |---|---|---|
@@ -59,12 +77,15 @@ must share a Docker network with `tg-alerter`. The local stack has no `tg-alerte
 
 `ServiceDown` fires only for a service that reported within the last 30 days: nothing is sent
 before the first deployment, and a removed service stops alerting after 30 days. The other rules
-keep their last state while their metric is missing. `tg-alerter` itself is not watched, as it could
-not deliver that alert.
+keep their last state while their metric is missing. No rule watches `tg-alerter` itself, as it could
+not deliver that alert; the Watchdog heartbeat covers it.
 
-The webhook secret is `GRAFANA_TG_ALERTER_SECRET` (`make init` creates it), passed to Grafana as the
-file `/run/secrets/grafana_tg_alerter_secret`. `tg-alerter` needs the same value as
-`TG_ALERTER_WEBHOOK_SECRET`. Without the secret Grafana starts with a placeholder from the image.
+### Webhook secret
+
+The webhook secret is `GRAFANA_TG_ALERTER_SECRET` (`make init` creates it), passed to Grafana and
+Alertmanager as the file `/run/secrets/grafana_tg_alerter_secret`. `tg-alerter` needs the same value
+as `TG_ALERTER_WEBHOOK_SECRET`. Without the secret Grafana starts with a placeholder from the image;
+Alertmanager starts too, and its notifications fail until the file exists.
 
 ## Querying as an agent
 
