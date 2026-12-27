@@ -64,7 +64,7 @@ Telegram or the whole server is down.
 
 ### Grafana-managed rules
 
-`docker/grafana/provisioning/alerting/` holds the rules (folder `uyecast`), one webhook contact point
+`docker/grafana/provisioning/alerting/` holds the rules (folders `uyecast` and `uyecat`), one webhook contact point
 and the notification policy. Grafana posts them to `/grafana` itself.
 
 | Alert | Fires when | Severity |
@@ -74,6 +74,9 @@ and the notification policy. Grafana posts them to `/grafana` itself.
 | `OutboxStuck` | the oldest outbox message is over 5 minutes old, for 5 minutes | warning |
 | `BrokerDisconnected` | uyecast has no broker connection, for 10 minutes | warning |
 | `ServiceDown` | `uyecast` or `uyeradio` has no healthy scrape target, for 5 minutes | critical |
+| `ServiceDown` (`uyecat`) | the job `uyecat` or `uyecat-worker` has no healthy scrape target, for 5 minutes | critical |
+| `WorkerHung` | the uyecat worker has shown no sign of life for 5 minutes, for 2 minutes more | critical |
+| `CatalogNotBuilt` | the catalog builds of uyecat have failed for 48 hours | warning |
 
 `ServiceDown` fires only for a service that reported within the last 30 days: nothing is sent
 before the first deployment, and a removed service stops alerting after 30 days. The other rules

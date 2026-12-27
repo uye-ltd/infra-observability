@@ -1,6 +1,6 @@
-# Alerts on the uye radio services, evaluated by Grafana and sent by notifications.yml.
+# Alerts on the uye radio services and uyecat, evaluated by Grafana and sent by notifications.yml.
 # Each rule fires while its query returns a value above 0. Queries are tested in
-# ../../tests/uyecast.test.yml; keep each `expr` on one line.
+# ../../tests/uyecast.test.yml and uyecat.test.yml; keep each `expr` on one line.
 #
 # Grafana does not expand "$" in annotations and queries of rules: write {{ $labels.x }} as is.
 #
@@ -145,6 +145,98 @@ groups:
               refId: A
               instant: true
               expr: 'group by (job) (present_over_time(up{job=~"uyecast|uyeradio"}[30d])) unless group by (job) (up{job=~"uyecast|uyeradio"} == 1)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+  # uyecat. Queries are tested in ../../tests/uyecat.test.yml.
+  - orgId: 1
+    name: uyecat
+    folder: uyecat
+    interval: 1m
+    rules:
+      - uid: uyecat-service-down
+        title: ServiceDown
+        condition: B
+        for: 5m
+        noDataState: OK
+        execErrState: Error
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ if $labels.job }}{{ $labels.job }} is down or not reporting metrics{{ else }}Grafana cannot check uyecat: Prometheus query failed{{ end }}"
+          description: "Check the container with docker ps and its logs. If several services are down at once, check alloy-node and Prometheus."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'group by (job) (present_over_time(up{job=~"uyecat|uyecat-worker"}[30d])) unless group by (job) (up{job=~"uyecat|uyecat-worker"} == 1)'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      - uid: uyecat-worker-hung
+        title: WorkerHung
+        condition: B
+        for: 2m
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: critical
+        annotations:
+          summary: "The uyecat worker has shown no sign of life for more than 5 minutes"
+          description: "Read the log of the worker and restart its container. Jobs and catalog builds wait until it is back."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 600, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'time() - uyecat_worker_last_seen_timestamp_seconds{job="uyecat-worker"} > bool 300'
+          - refId: B
+            datasourceUid: __expr__
+            model:
+              refId: B
+              type: threshold
+              expression: A
+              conditions:
+                - evaluator: { type: gt, params: [0] }
+
+      # A restarted worker reports 0 until it has looked into the queue: the maximum keeps that out of
+      # the 48 hours.
+      - uid: uyecat-catalog-not-built
+        title: CatalogNotBuilt
+        condition: B
+        for: 48h
+        noDataState: KeepLast
+        execErrState: KeepLast
+        labels:
+          severity: warning
+        annotations:
+          summary: "The uyecat catalog has not been built for 2 days: the builds fail"
+          description: "Read the log of the worker; uyecat has told about the first failed build in its own message."
+        data:
+          - refId: A
+            datasourceUid: prometheus
+            relativeTimeRange: { from: 900, to: 0 }
+            model:
+              refId: A
+              instant: true
+              expr: 'max_over_time(uyecat_catalog_build_failures{job="uyecat-worker"}[15m]) > bool 0'
           - refId: B
             datasourceUid: __expr__
             model:

@@ -72,8 +72,9 @@ through `credentials_file`.
   passes secrets as environment variables.
 - Grafana expands `$` in contact point settings and rule labels (literal: `$$`), but not in rule
   annotations and queries. Keep each rule's `expr` on one line:
-  `tests/validate-configs.sh` tests it with `docker/grafana/tests/uyecast.test.yml`.
-- The `uyecast_*` metrics are a contract with the uyecast server.
+  `tests/validate-configs.sh` tests it with `docker/grafana/tests/uyecast.test.yml` and `uyecat.test.yml`.
+- The `uyecast_*` metrics are a contract with the uyecast server, `uyecat_worker_last_seen_timestamp_seconds`
+  and `uyecat_catalog_build_failures` with the uyecat worker.
 
 ## Login
 

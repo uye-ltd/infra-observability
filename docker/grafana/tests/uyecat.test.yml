@@ -1,0 +1,79 @@
+# promtool tests for the queries of uyecat in ../provisioning/alerting/rules.yml. tests/validate-configs.sh
+# turns each query into the recording rule `grafana:<uid with underscores>`; a value above 0 alerts.
+rule_files:
+  - queries.yml
+
+evaluation_interval: 1m
+
+tests:
+  # The server: up, then failing, then removed from discovery. The worker: up, then removed.
+  - interval: 1m
+    input_series:
+      - series: up{job="uyecat", instance="uyecat"}
+        values: 1 1 0 stale
+      - series: up{job="uyecat-worker", instance="worker"}
+        values: 1 1 1 stale
+    promql_expr_test:
+      - expr: grafana:uyecat_service_down
+        eval_time: 1m
+        exp_samples: []
+      - expr: grafana:uyecat_service_down
+        eval_time: 2m
+        exp_samples:
+          - labels: 'grafana:uyecat_service_down{job="uyecat"}'
+            value: 1
+      - expr: grafana:uyecat_service_down
+        eval_time: 1h
+        exp_samples:
+          - labels: 'grafana:uyecat_service_down{job="uyecat"}'
+            value: 1
+          - labels: 'grafana:uyecat_service_down{job="uyecat-worker"}'
+            value: 1
+
+  # Never deployed: nothing fires.
+  - interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: grafana:uyecat_service_down
+        eval_time: 1h
+        exp_samples: []
+      - expr: grafana:uyecat_worker_hung
+        eval_time: 1h
+        exp_samples: []
+      - expr: grafana:uyecat_catalog_not_built
+        eval_time: 1h
+        exp_samples: []
+
+  # The last sign of life was at 1 minute.
+  - interval: 1m
+    input_series:
+      - series: uyecat_worker_last_seen_timestamp_seconds{job="uyecat-worker"}
+        values: 0 60x20
+    promql_expr_test:
+      - expr: grafana:uyecat_worker_hung
+        eval_time: 6m
+        exp_samples:
+          - labels: 'grafana:uyecat_worker_hung{job="uyecat-worker"}'
+            value: 0
+      - expr: grafana:uyecat_worker_hung
+        eval_time: 7m
+        exp_samples:
+          - labels: 'grafana:uyecat_worker_hung{job="uyecat-worker"}'
+            value: 1
+
+  # Failing builds, one restart that reports 0, then a build that succeeds at 1h.
+  - interval: 1m
+    input_series:
+      - series: uyecat_catalog_build_failures{job="uyecat-worker"}
+        values: 1x29 0x2 1x27 0x60
+    promql_expr_test:
+      - expr: grafana:uyecat_catalog_not_built
+        eval_time: 31m
+        exp_samples:
+          - labels: 'grafana:uyecat_catalog_not_built{job="uyecat-worker"}'
+            value: 1
+      - expr: grafana:uyecat_catalog_not_built
+        eval_time: 1h20m
+        exp_samples:
+          - labels: 'grafana:uyecat_catalog_not_built{job="uyecat-worker"}'
+            value: 0
