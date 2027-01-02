@@ -1,8 +1,8 @@
 # Wrapper around upstream Loki: bakes in the config (no host bind mounts) and
 # carries this repository's cosign signature. See docker/prometheus/Dockerfile.
-FROM docker.io/library/busybox:1.37.0-musl@sha256:5cec3fc171c87218698e85a52af7087de727372aae264a787b8112901a5b0092 AS busybox
+FROM docker.io/library/busybox:1.38.0-musl@sha256:d08c8fa1bd2ff48a2e28bab531d5076edf66eed42730a526557206210ebe529c AS busybox
 
-FROM docker.io/grafana/loki:3.7.8@sha256:1107dd5274e0ada47e42472b7a7e71f3b2a2fe878878108f3e2f9e51528f0193
+FROM docker.io/grafana/loki:3.7.11@sha256:4c86f2ad5003304c8da84d29da2279b04eb999d716f8089c88e4fa4a44b0781e
 
 LABEL org.opencontainers.image.source="https://github.com/uye-ltd/infra-observability" \
       org.opencontainers.image.title="uye-loki" \
